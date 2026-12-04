@@ -1,0 +1,22 @@
+# Embedded Python runtime & PyInstaller build artifacts
+runtime/
+build_exe/
+__pycache__/
+*.pyc
+*.pyo
+
+# Runtime caches & local TV pairing secrets
+icon_cache/
+media_shared/
+config.json
+
+# Android Studio / Gradle build caches
+android-app/.gradle/
+android-app/.kotlin/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.iml
+
+# Redundant root APK (kept in releases/)
+LG-TV-Remote.apk
