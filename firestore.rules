@@ -1,0 +1,195 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBridgeOwner(bridgeId) {
+      return exists(/databases/$(database)/documents/bridges/$(bridgeId)) &&
+        get(/databases/$(database)/documents/bridges/$(bridgeId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidTvBrand(brand) {
+      return brand is string && brand in [
+        'lg', 'samsung', 'roku', 'sony', 'android', 'firetv', 'mitv', 'hisense'
+      ];
+    }
+
+    function isValidCommandAction(action) {
+      return action is string && action in [
+        'power_on', 'power_off', 'power_toggle',
+        'vol_set', 'vol_up', 'vol_down', 'mute', 'mute_toggle',
+        'key', 'app', 'input',
+        'play', 'pause', 'fast_forward', 'rewind',
+        'message', 'sound_mode', 'picture_mode',
+        'screen_off', 'screen_on', 'wake'
+      ];
+    }
+
+    // Validation Blueprint: CloudBridge (Strict Schema & Bounds)
+    function isValidCloudBridge(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'room', 'tvName', 'tvBrand', 'tvIp',
+          'bridgeHostLabel', 'online', 'power', 'volume', 'muted',
+          'activeApp', 'soundMode', 'lastHeartbeatAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'room', 'tvName', 'tvBrand', 'tvIp',
+          'bridgeHostLabel', 'online', 'power', 'volume', 'muted',
+          'activeApp', 'soundMode', 'lastHeartbeatAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.room is string && data.room.size() >= 1 && data.room.size() <= 40 &&
+        data.tvName is string && data.tvName.size() >= 1 && data.tvName.size() <= 80 &&
+        isValidTvBrand(data.tvBrand) &&
+        data.tvIp is string && data.tvIp.size() <= 64 &&
+        data.bridgeHostLabel is string && data.bridgeHostLabel.size() >= 1 && data.bridgeHostLabel.size() <= 80 &&
+        data.online is bool &&
+        data.power is bool &&
+        data.volume is number && data.volume >= 0 && data.volume <= 100 &&
+        data.muted is bool &&
+        data.activeApp is string && data.activeApp.size() <= 80 &&
+        data.soundMode is string && data.soundMode.size() <= 40 &&
+        data.lastHeartbeatAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CloudCommand (Strict Schema & Bounds)
+    function isValidCloudCommand(data, bridgeId) {
+      return data.keys().hasAll([
+          'ownerId', 'bridgeId', 'action', 'targetValue',
+          'senderLabel', 'status', 'resultNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'bridgeId', 'action', 'targetValue',
+          'senderLabel', 'status', 'resultNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.bridgeId) && data.bridgeId == bridgeId &&
+        isValidCommandAction(data.action) &&
+        data.targetValue is string && data.targetValue.size() <= 160 &&
+        data.senderLabel is string && data.senderLabel.size() >= 1 && data.senderLabel.size() <= 60 &&
+        data.status is string && data.status in ['queued', 'executed', 'failed'] &&
+        data.resultNote is string && data.resultNote.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Collection: /bridges/{bridgeId}
+    match /bridges/{bridgeId} {
+      allow get: if isVerifiedUser() && isValidId(bridgeId) && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(bridgeId) &&
+        isValidCloudBridge(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastHeartbeatAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(bridgeId) &&
+        isValidCloudBridge(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Home Bridge Heartbeat & Live Telemetry Sync
+          (
+            incoming().lastHeartbeatAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'online', 'power', 'volume', 'muted', 'activeApp', 'soundMode',
+              'tvName', 'tvBrand', 'tvIp', 'bridgeHostLabel',
+              'lastHeartbeatAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Rename Bridge / Update Room Label
+          (
+            incoming().lastHeartbeatAt == existing().lastHeartbeatAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'room', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(bridgeId) && existing().ownerId == request.auth.uid;
+
+      // Subcollection: /bridges/{bridgeId}/commands/{commandId}
+      match /commands/{commandId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(bridgeId) &&
+          isValidId(commandId) &&
+          existing().ownerId == request.auth.uid &&
+          isBridgeOwner(bridgeId);
+
+        allow list: if isVerifiedUser() &&
+          isValidId(bridgeId) &&
+          resource.data.ownerId == request.auth.uid &&
+          isBridgeOwner(bridgeId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(bridgeId) &&
+          isValidId(commandId) &&
+          isValidCloudCommand(incoming(), bridgeId) &&
+          incoming().status == 'queued' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isBridgeOwner(bridgeId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(bridgeId) &&
+          isValidId(commandId) &&
+          isValidCloudCommand(incoming(), bridgeId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().bridgeId == existing().bridgeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          // Terminal State Lock: only queued commands may transition to executed/failed
+          existing().status == 'queued' &&
+          incoming().status in ['executed', 'failed'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'resultNote', 'updatedAt'
+          ]) &&
+          isBridgeOwner(bridgeId);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(bridgeId) &&
+          isValidId(commandId) &&
+          existing().ownerId == request.auth.uid &&
+          isBridgeOwner(bridgeId);
+      }
+    }
+  }
+}

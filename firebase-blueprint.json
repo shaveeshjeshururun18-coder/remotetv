@@ -1,0 +1,216 @@
+{
+  "entities": {
+    "CloudBridge": {
+      "title": "CloudBridge",
+      "description": "A home-network TV bridge owned by a verified user that relays remote commands from anywhere in the world to a local Smart TV.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the bridge owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display name of the Home Bridge."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Room label (e.g. Living Room, Bedroom)."
+        },
+        "tvName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Friendly TV model or display name."
+        },
+        "tvBrand": {
+          "type": "string",
+          "enum": ["lg", "samsung", "roku", "sony", "android", "firetv", "mitv", "hisense"],
+          "description": "Smart TV brand."
+        },
+        "tvIp": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "Local LAN IPv4 address of the TV."
+        },
+        "bridgeHostLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Label of the device acting as the Home Bridge."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the Home Bridge is currently active."
+        },
+        "power": {
+          "type": "boolean",
+          "description": "Latest reported TV power state."
+        },
+        "volume": {
+          "type": "number",
+          "description": "Latest reported TV volume percentage (0-100)."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Latest reported TV mute state."
+        },
+        "activeApp": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Latest active TV app or input label."
+        },
+        "soundMode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Latest active sound mode."
+        },
+        "lastHeartbeatAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last Home Bridge heartbeat."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when bridge was registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent bridge update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "room",
+        "tvName",
+        "tvBrand",
+        "tvIp",
+        "bridgeHostLabel",
+        "online",
+        "power",
+        "volume",
+        "muted",
+        "activeApp",
+        "soundMode",
+        "lastHeartbeatAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudCommand": {
+      "title": "CloudCommand",
+      "description": "A single remote-control command sent over the internet to a Home Bridge for execution on the local TV.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "bridgeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent bridge document ID."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "power_on",
+            "power_off",
+            "power_toggle",
+            "vol_set",
+            "vol_up",
+            "vol_down",
+            "mute",
+            "mute_toggle",
+            "key",
+            "app",
+            "input",
+            "play",
+            "pause",
+            "fast_forward",
+            "rewind",
+            "message",
+            "sound_mode",
+            "picture_mode",
+            "screen_off",
+            "screen_on",
+            "wake"
+          ],
+          "description": "Allowed TV remote command action."
+        },
+        "targetValue": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Optional command target such as volume number, key name, app ID, HDMI input, or toast text."
+        },
+        "senderLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Friendly name of the remote client sending the command."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "executed", "failed"],
+          "description": "Command execution lifecycle state."
+        },
+        "resultNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Execution feedback from the Home Bridge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when command was queued."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when command was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "bridgeId",
+        "action",
+        "targetValue",
+        "senderLabel",
+        "status",
+        "resultNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/bridges/{bridgeId}": {
+      "schema": { "$ref": "#/entities/CloudBridge" },
+      "description": "User-owned Home Bridge registrations and live TV telemetry synced across the internet."
+    },
+    "/bridges/{bridgeId}/commands/{commandId}": {
+      "schema": { "$ref": "#/entities/CloudCommand" },
+      "description": "Private real-time remote command queue bound to a parent Home Bridge."
+    }
+  }
+}

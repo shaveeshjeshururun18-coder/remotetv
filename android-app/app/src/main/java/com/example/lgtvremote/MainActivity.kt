@@ -2,21 +2,145 @@ package com.example.lgtvremote
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsetsController
+import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
+import android.app.Activity
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.lgtvremote.ir.IrBlasterController
+import com.example.lgtvremote.mirror.ScreenMirrorService
+import com.example.lgtvremote.widget.TvWidgetDispatcher
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.hypot
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), SensorEventListener {
 
     private lateinit var webView: WebView
     private lateinit var tvClient: LGTVClient
+    private var sensorManager: SensorManager? = null
+    private var orientationSensor: Sensor? = null
+    private var usingRotationVector = false
+    private val rotationMatrix = FloatArray(9)
+    private val orientationAngles = FloatArray(3)
+    private var lastOrientationDispatchMs = 0L
+
+    private var pendingMirrorQuality: String = "720p"
+    private var pendingMirrorFps: Int = 15
+    private var pendingMirrorTvIp: String = ""
+    private var pendingMirrorTvBrand: String = "lg"
+    private lateinit var irBlaster: IrBlasterController
+
+    fun isHardwareVolumeEnabled(): Boolean {
+        return getSharedPreferences("lgtv_prefs", Context.MODE_PRIVATE)
+            .getBoolean("hw_volume_keys_enabled", true)
+    }
+
+    fun setHardwareVolumeEnabled(enabled: Boolean) {
+        getSharedPreferences("lgtv_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("hw_volume_keys_enabled", enabled)
+            .apply()
+    }
+
+    private val screenMirrorStatusListener: (JSONObject) -> Unit = { statusJson ->
+        if (::webView.isInitialized) {
+            val payload = statusJson.toString()
+            webView.post {
+                try {
+                    webView.evaluateJavascript(
+                        "if (typeof window.onNativeScreenMirrorStatus === 'function') window.onNativeScreenMirrorStatus($payload);",
+                        null
+                    )
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private val screenCaptureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == Activity.RESULT_OK && data != null) {
+                val svcIntent = Intent(this, ScreenMirrorService::class.java).apply {
+                    action = ScreenMirrorService.ACTION_START
+                    putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(ScreenMirrorService.EXTRA_RESULT_DATA, data)
+                    putExtra(ScreenMirrorService.EXTRA_TV_IP, pendingMirrorTvIp.ifBlank { tvClient.host })
+                    putExtra(ScreenMirrorService.EXTRA_TV_BRAND, pendingMirrorTvBrand.ifBlank { "lg" })
+                    putExtra(ScreenMirrorService.EXTRA_QUALITY, pendingMirrorQuality)
+                    putExtra(ScreenMirrorService.EXTRA_FPS, pendingMirrorFps)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svcIntent)
+                } else {
+                    startService(svcIntent)
+                }
+            } else {
+                val denied = JSONObject()
+                    .put("active", false)
+                    .put("error", "Screen capture permission denied by user.")
+                    .put("transport", "android_mediaprojection_mjpeg")
+                screenMirrorStatusListener(denied)
+            }
+        }
+
+    fun requestNativeScreenMirror(quality: String, fps: Int, tvIp: String, tvBrand: String) {
+        pendingMirrorQuality = quality.trim().lowercase().ifBlank { "720p" }
+        pendingMirrorFps = fps.coerceIn(5, 30)
+        pendingMirrorTvIp = tvIp.trim().ifBlank { tvClient.host }
+        pendingMirrorTvBrand = tvBrand.trim().lowercase().ifBlank { "lg" }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
+    }
+
+    fun stopNativeScreenMirror() {
+        val stopIntent = Intent(this, ScreenMirrorService::class.java).apply {
+            action = ScreenMirrorService.ACTION_STOP
+        }
+        startService(stopIntent)
+    }
+
+    private fun showSoftKeyboard() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            try {
+                webView.isFocusable = true
+                webView.isFocusableInTouchMode = true
+                webView.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun hideSoftKeyboard() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            try {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(webView.windowToken, 0)
+            } catch (_: Exception) {}
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +163,7 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             tvClient = LGTVClient(applicationContext)
         }
+        irBlaster = IrBlasterController(applicationContext)
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#08090d"))
@@ -58,9 +183,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            addJavascriptInterface(WebAppInterface(this@MainActivity, tvClient) {
-                showSettingsDialog()
-            }, "Android")
+            addJavascriptInterface(
+                WebAppInterface(
+                    this@MainActivity,
+                    tvClient,
+                    onOpenSettings = { showSettingsDialog() },
+                    onStartScreenMirror = { quality, fps, tvIp, tvBrand ->
+                        requestNativeScreenMirror(quality, fps, tvIp, tvBrand)
+                    },
+                    onStopScreenMirror = { stopNativeScreenMirror() },
+                    onSetHardwareVolumeEnabled = { enabled -> setHardwareVolumeEnabled(enabled) },
+                    onIsHardwareVolumeEnabled = { isHardwareVolumeEnabled() },
+                    onShowSoftKeyboard = { showSoftKeyboard() },
+                    onHideSoftKeyboard = { hideSoftKeyboard() }
+                ),
+                "Android"
+            )
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -82,12 +220,43 @@ class MainActivity : ComponentActivity() {
         setContentView(webView)
 
         webView.loadUrl("file:///android_asset/remote.html")
+        ScreenMirrorService.addStateListener(screenMirrorStatusListener)
+        tvClient.onImeStateChanged = { imeJson ->
+            if (::webView.isInitialized) {
+                val payload = imeJson.toString()
+                webView.post {
+                    try {
+                        webView.evaluateJavascript(
+                            "if (typeof window.handleTvImeAutoEvent === 'function') window.handleTvImeAutoEvent($payload);",
+                            null
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        try {
+            sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val rotSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            if (rotSensor != null) {
+                orientationSensor = rotSensor
+                usingRotationVector = true
+            } else {
+                orientationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                    ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                usingRotationVector = false
+            }
+        } catch (_: Exception) {}
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // When back is pressed in app, close modal or send BACK to TV
-                webView.evaluateJavascript("if (typeof closeApps === 'function') closeApps();") { _ ->
-                    tvClient.sendPointerKey("BACK")
+                // Close TV keyboard dock first if visible, otherwise dismiss modals or send BACK to TV
+                webView.evaluateJavascript(
+                    "(function(){var b=document.getElementById('tvImeAutoBar');if(b&&!b.classList.contains('hidden')){if(typeof window.closeTvImeBar==='function')window.closeTvImeBar({userDismissed:true});return 'ime_closed';}if(typeof closeApps==='function')closeApps();return 'send_back';})()"
+                ) { result ->
+                    if (result == null || !result.contains("ime_closed")) {
+                        tvClient.sendPointerKey("BACK")
+                    }
                 }
             }
         })
@@ -202,15 +371,145 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private fun getDisplayRotationDegrees(): Int {
+        val rot = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.rotation ?: Surface.ROTATION_0
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay.rotation
+            }
+        } catch (_: Exception) {
+            Surface.ROTATION_0
+        }
+        return when (rot) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event == null || !::webView.isInitialized) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOrientationDispatchMs < 33L) return
+        lastOrientationDispatchMs = now
+
+        val alpha: Double
+        val beta: Double
+        val gamma: Double
+
+        if (usingRotationVector && event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            SensorManager.getOrientation(rotationMatrix, orientationAngles)
+            val azDeg = Math.toDegrees(orientationAngles[0].toDouble())
+            alpha = ((360.0 - azDeg) % 360.0 + 360.0) % 360.0
+            beta = -Math.toDegrees(orientationAngles[1].toDouble())
+            gamma = Math.toDegrees(orientationAngles[2].toDouble())
+        } else if (event.values.size >= 3) {
+            val gx = event.values[0].toDouble()
+            val gy = event.values[1].toDouble()
+            val gz = event.values[2].toDouble()
+            alpha = 0.0
+            beta = Math.toDegrees(atan2(gy, gz))
+            gamma = Math.toDegrees(atan2(-gx, hypot(gy, gz)))
+        } else {
+            return
+        }
+
+        val screenAngle = getDisplayRotationDegrees()
+        val js = String.format(
+            Locale.US,
+            "if (typeof window.onNativeOrientation === 'function') window.onNativeOrientation(%.2f, %.2f, %.2f, %d);",
+            alpha, beta, gamma, screenAngle
+        )
+        webView.post {
+            try {
+                webView.evaluateJavascript(js, null)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        // No-op
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!isHardwareVolumeEnabled()) {
+            return super.onKeyDown(keyCode, event)
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                val actionKey = if (isUp) TvWidgetDispatcher.ACTION_VOL_UP else TvWidgetDispatcher.ACTION_VOL_DOWN
+                val irCmd = if (isUp) "vol_up" else "vol_down"
+                val jsDir = if (isUp) "up" else "down"
+
+                Thread {
+                    val dispatcher = TvWidgetDispatcher(applicationContext)
+                    val snap = dispatcher.readSnapshot()
+                    if (tvClient.connMode == "direct" && snap.brand == "lg" && tvClient.isConnected && tvClient.isRegistered) {
+                        if (isUp) tvClient.volumeUp() else tvClient.volumeDown()
+                    } else {
+                        val updated = dispatcher.executeWidgetAction(actionKey)
+                        if (updated.statusText == "TV Offline" && ::irBlaster.isInitialized && irBlaster.hasIrEmitter()) {
+                            irBlaster.transmit(updated.brand, irCmd)
+                        }
+                    }
+                }.start()
+
+                if (::webView.isInitialized) {
+                    webView.post {
+                        try {
+                            webView.evaluateJavascript(
+                                "if (typeof window.playTactileClick === 'function') window.playTactileClick('tap'); if (typeof window.onNativeHardwareVolume === 'function') window.onNativeHardwareVolume('$jsDir');",
+                                null
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onResume() {
         super.onResume()
         if (!tvClient.isConnected && tvClient.connMode == "direct") {
             tvClient.connect()
         }
+        if (::webView.isInitialized) {
+            webView.post {
+                try {
+                    webView.evaluateJavascript(
+                        "if (typeof window.onNativeAppResume === 'function') window.onNativeAppResume();",
+                        null
+                    )
+                } catch (_: Exception) {}
+            }
+        }
+        try {
+            orientationSensor?.let { sensor ->
+                sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try {
+            sensorManager?.unregisterListener(this)
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        ScreenMirrorService.removeStateListener(screenMirrorStatusListener)
+        try {
+            sensorManager?.unregisterListener(this)
+        } catch (_: Exception) {}
         webView.destroy()
     }
 }

@@ -1,3 +1,17 @@
 <resources>
     <string name="app_name">SSJ Click</string>
+    <string name="widget_name">SSJ Click Quick Remote</string>
+    <string name="widget_description">Quick Power, Mute, and Volume controls for your Smart TV right from your Home Screen.</string>
+    <string name="widget_default_tv_title">SSJ Click · Smart TV</string>
+    <string name="widget_ready_status">Ready</string>
+    <string name="widget_cd_power">TV Power</string>
+    <string name="widget_cd_mute">TV Mute Toggle</string>
+    <string name="widget_cd_vol_down">TV Volume Down</string>
+    <string name="widget_cd_vol_up">TV Volume Up</string>
+    <string name="mirror_channel_name">Screen Mirroring</string>
+    <string name="mirror_channel_desc">Active notification while mirroring your phone screen to a Smart TV.</string>
+    <string name="mirror_notification_title">Screen Mirroring Active</string>
+    <string name="mirror_stop_action">Stop Mirroring</string>
+    <string name="qs_tile_power_label">TV Power</string>
+    <string name="qs_tile_mute_label">TV Mute</string>
 </resources>

@@ -2,6 +2,7 @@ package com.example.lgtvremote
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -10,9 +11,11 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.MulticastSocket
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,6 +48,10 @@ class LGTVClient(private val context: Context) {
     @Volatile var currentAppId: String = ""
     @Volatile var currentAppTitle: String = ""
     @Volatile var tvModel: String = "LG webOS TV"
+    @Volatile var isImeFocused: Boolean = false
+    @Volatile var imeContentType: String = "text"
+    @Volatile var imeSessionId: Int = 0
+    @Volatile var onImeStateChanged: ((JSONObject) -> Unit)? = null
 
     val apps = mutableListOf<JSONObject>()
     val sources = mutableListOf<JSONObject>()
@@ -285,6 +292,8 @@ class LGTVClient(private val context: Context) {
                         if (apps.isEmpty()) parseApps(payload)
                     } else if (id == "inputs_req") {
                         parseInputs(payload)
+                    } else if (id == "ime_sub") {
+                        handleImePayload(payload)
                     }
                 }
             }
@@ -320,6 +329,51 @@ class LGTVClient(private val context: Context) {
         sendRequest("com.webos.applicationManager/listApps", JSONObject(), reqId = "apps_req")
         sendRequest("tv/getExternalInputList", JSONObject(), reqId = "inputs_req")
         sendRequest("com.webos.service.networkinput/getPointerInputSocket", JSONObject(), reqId = "pointer_req")
+        sendRequest("com.webos.service.ime/registerRemoteKeyboard", JSONObject(), isSubscribe = true, reqId = "ime_sub")
+    }
+
+    private fun handleImePayload(payload: JSONObject) {
+        var hasFocus = false
+        var focused = false
+        var cType = ""
+        val widget = payload.optJSONObject("currentWidget")
+        if (widget != null && widget.has("focus")) {
+            hasFocus = true
+            focused = widget.optBoolean("focus", false)
+            cType = widget.optString("contentType", "")
+        } else {
+            val fc = payload.optJSONObject("focusChanged")
+            if (fc != null && fc.has("value")) {
+                hasFocus = true
+                focused = fc.optBoolean("value", false)
+                cType = fc.optString("contentType", payload.optString("contentType", ""))
+            }
+        }
+        if (!hasFocus) return
+        if (focused && !isImeFocused) {
+            imeSessionId += 1
+        }
+        isImeFocused = focused
+        if (cType.isNotBlank()) {
+            imeContentType = cType.lowercase()
+        } else if (focused) {
+            imeContentType = when {
+                currentAppId.contains("browser", ignoreCase = true) -> "url"
+                currentAppId.contains("youtube", ignoreCase = true) ||
+                    currentAppId.contains("netflix", ignoreCase = true) ||
+                    currentAppId.contains("amazon", ignoreCase = true) -> "search"
+                else -> "text"
+            }
+        }
+        val eventPayload = JSONObject().apply {
+            put("focused", isImeFocused)
+            put("contentType", imeContentType)
+            put("sessionId", imeSessionId)
+            put("appId", currentAppId)
+            put("appTitle", if (currentAppTitle.isNotBlank()) currentAppTitle else "Smart TV")
+            put("source", "tv_auto")
+        }
+        onImeStateChanged?.invoke(eventPayload)
     }
 
     private fun connectPointerSocket(socketPath: String) {
@@ -552,6 +606,11 @@ class LGTVClient(private val context: Context) {
             put("mode", connMode)
             put("status_text", connectionStatusText)
             put("notify_enabled", true)
+            put("ime_active", isImeFocused)
+            put("ime_session_id", imeSessionId)
+            put("ime_content_type", imeContentType)
+            put("ime_app_title", if (currentAppTitle.isNotBlank()) currentAppTitle else "Live TV")
+            put("ime_source", "tv_auto")
         }
         return obj.toString()
     }
@@ -564,36 +623,155 @@ class LGTVClient(private val context: Context) {
         return obj.toString()
     }
 
+    private fun buildMdnsPtrQuery(services: List<String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        // DNS header: ID=0, Flags=0, QDCOUNT=services.size, AN/NS/AR=0
+        out.write(byteArrayOf(0, 0, 0, 0, ((services.size shr 8) and 0xFF).toByte(), (services.size and 0xFF).toByte(), 0, 0, 0, 0, 0, 0))
+        for (svc in services) {
+            for (label in svc.split('.').filter { it.isNotEmpty() }) {
+                val lb = label.toByteArray(Charsets.UTF_8)
+                out.write(lb.size and 0xFF)
+                out.write(lb)
+            }
+            out.write(0) // Root terminator
+            out.write(byteArrayOf(0x00, 0x0C)) // QTYPE = PTR (12)
+            out.write(byteArrayOf(0x80.toByte(), 0x01)) // QCLASS = IN | QU unicast response bit
+        }
+        return out.toByteArray()
+    }
+
+    private fun classifyTvBrand(raw: String): Pair<String, String>? {
+        val s = raw.lowercase()
+        return when {
+            s.contains("webos") || s.contains("lge-com") || s.contains("lg electronics") || s.contains("lg-smart-tv") || s.contains("lge-tv") || s.contains("lgtv") -> "lg" to "LG"
+            s.contains("amzn-wplay") || s.contains("firetv") || s.contains("fire tv") || s.contains("amazon") -> "firetv" to "Fire TV"
+            s.contains("xiaomi") || s.contains("mi-connect") || s.contains("mitv") || s.contains("patchwall") -> "mitv" to "Mi TV"
+            s.contains("vidaa") || s.contains("hisense") || s.contains("remote-now") -> "hisense" to "Hisense"
+            s.contains("sony") || s.contains("bravia") || s.contains("ircc") -> "sony" to "Sony"
+            s.contains("roku") || s.contains("ecp") -> "roku" to "Roku"
+            s.contains("samsung") || s.contains("tizen") || s.contains("samsungmsf") || s.contains("smartview") -> "samsung" to "Samsung"
+            s.contains("androidtv") || s.contains("googlecast") || s.contains("google tv") || s.contains("android tv") -> "androidtv" to "Android TV"
+            else -> null
+        }
+    }
+
     fun discoverTvsJson(): String {
         val found = linkedMapOf<String, JSONObject>()
+
+        // 1. Universal RFC 6762 mDNS multicast discovery on 224.0.0.251:5353 for ALL 8 Smart TV brands
+        val wifiMgr = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val mcastLock = try {
+            wifiMgr?.createMulticastLock("ssj_universal_mdns_lock")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) { null }
+
         try {
-            val msg = (
-                "M-SEARCH * HTTP/1.1\r\n" +
-                "HOST: 239.255.255.250:1900\r\n" +
-                "MAN: \"ssdp:discover\"\r\n" +
-                "MX: 2\r\n" +
-                "ST: urn:lge-com:service:webos-second-screen:1\r\n\r\n"
-            ).toByteArray()
+            val mdnsGroup = InetAddress.getByName("224.0.0.251")
+            val mdnsQuery = buildMdnsPtrQuery(
+                listOf(
+                    "_webos._tcp.local",
+                    "_lg-smart-tv._tcp.local",
+                    "_samsungmsf._tcp.local",
+                    "_smartview._tcp.local",
+                    "_sony-bravia._tcp.local",
+                    "_roku._tcp.local",
+                    "_androidtvremote2._tcp.local",
+                    "_amzn-wplay._tcp.local",
+                    "_mi-connect._tcp.local",
+                    "_googlecast._tcp.local",
+                    "_vidaa._tcp.local",
+                    "_airplay._tcp.local"
+                )
+            )
+            val mcastSock = MulticastSocket().apply {
+                soTimeout = 1100
+                timeToLive = 255
+            }
+            try {
+                mcastSock.send(DatagramPacket(mdnsQuery, mdnsQuery.size, mdnsGroup, 5353))
+                val buf = ByteArray(4096)
+                val deadline = System.currentTimeMillis() + 1100
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        mcastSock.receive(pkt)
+                        val ip = pkt.address?.hostAddress ?: continue
+                        val rawAscii = String(pkt.data, 0, pkt.length, Charsets.ISO_8859_1)
+                        val classified = classifyTvBrand(rawAscii) ?: continue
+                        val (brand, brandLabel) = classified
+                        val isActive = ip == host
+                        val paired = !prefs.getString("tv_key_$ip", "").isNullOrBlank()
+                        found[ip] = JSONObject().apply {
+                            put("ip", ip)
+                            put("brand", brand)
+                            put("brand_label", brandLabel)
+                            put("paired", paired)
+                            put("active", isActive)
+                            put("discovery_protocol", "mDNS")
+                            put("name", if (isActive && brand == "lg" && tvModel.isNotBlank()) "LG $tvModel" else "$brandLabel Smart TV ($ip)")
+                        }
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+            } finally {
+                try { mcastSock.close() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                if (mcastLock?.isHeld == true) mcastLock.release()
+            } catch (_: Exception) {}
+        }
+
+        // 2. Universal SSDP M-SEARCH fallback on 239.255.255.250:1900 across all Smart TV brands
+        try {
             val sock = DatagramSocket()
-            sock.soTimeout = 1800
+            sock.soTimeout = 1300
             val group = InetAddress.getByName("239.255.255.250")
-            sock.send(DatagramPacket(msg, msg.size, group, 1900))
+            val targets = listOf(
+                "urn:lge-com:service:webos-second-screen:1",
+                "urn:schemas-sony-com:service:IRCC:1",
+                "roku:ecp",
+                "urn:dial-multiscreen-org:service:dial:1",
+                "ssdp:all"
+            )
+            for (st in targets) {
+                val msg = (
+                    "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: 239.255.255.250:1900\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 1\r\n" +
+                    "ST: $st\r\n\r\n"
+                ).toByteArray()
+                sock.send(DatagramPacket(msg, msg.size, group, 1900))
+            }
             val buf = ByteArray(2048)
-            val deadline = System.currentTimeMillis() + 1800
+            val deadline = System.currentTimeMillis() + 1300
             while (System.currentTimeMillis() < deadline) {
                 try {
                     val pkt = DatagramPacket(buf, buf.size)
                     sock.receive(pkt)
                     val ip = pkt.address?.hostAddress ?: continue
                     val resp = String(pkt.data, 0, pkt.length)
-                    if (resp.contains("lge", true) || resp.contains("webos", true) || resp.contains("LG", false)) {
-                        val isActive = ip == host
-                        val paired = !prefs.getString("tv_key_$ip", "").isNullOrBlank()
+                    val classified = classifyTvBrand(resp) ?: continue
+                    val (brand, brandLabel) = classified
+                    val isActive = ip == host
+                    val paired = !prefs.getString("tv_key_$ip", "").isNullOrBlank()
+                    val existing = found[ip]
+                    if (existing != null) {
+                        existing.put("discovery_protocol", "SSDP + mDNS")
+                    } else {
                         found[ip] = JSONObject().apply {
                             put("ip", ip)
+                            put("brand", brand)
+                            put("brand_label", brandLabel)
                             put("paired", paired)
                             put("active", isActive)
-                            put("name", if (isActive && tvModel.isNotBlank()) "LG $tvModel" else "LG webOS TV ($ip)")
+                            put("discovery_protocol", "SSDP")
+                            put("name", if (isActive && brand == "lg" && tvModel.isNotBlank()) "LG $tvModel" else "$brandLabel Smart TV ($ip)")
                         }
                     }
                 } catch (_: Exception) {
@@ -605,6 +783,7 @@ class LGTVClient(private val context: Context) {
         if (host.isNotBlank() && !found.containsKey(host)) {
             found[host] = JSONObject().apply {
                 put("ip", host)
+                put("brand", "lg")
                 put("paired", !prefs.getString("tv_key_$host", "").isNullOrBlank())
                 put("active", true)
                 put("name", if (tvModel.isNotBlank()) "LG $tvModel" else "LG webOS TV ($host)")
@@ -612,6 +791,7 @@ class LGTVClient(private val context: Context) {
         }
         return JSONObject().apply {
             put("ok", true)
+            put("devices", JSONArray(found.values.toList()))
             put("tvs", JSONArray(found.values.toList()))
             put("active_host", host)
         }.toString()
