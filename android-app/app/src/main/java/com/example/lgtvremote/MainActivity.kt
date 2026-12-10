@@ -25,8 +25,19 @@ import android.media.projection.MediaProjectionManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.lgtvremote.discovery.AndroidLgWebOsDiscoveryEngine
+import com.example.lgtvremote.discovery.DiscoveredLgTv
+import com.example.lgtvremote.discovery.TvDiscoveryRoute
+import com.example.lgtvremote.discovery.TvDiscoveryViewModel
 import com.example.lgtvremote.ir.IrBlasterController
 import com.example.lgtvremote.mirror.ScreenMirrorService
+import com.example.lgtvremote.theme.LGTVRemoteTheme
 import com.example.lgtvremote.widget.TvWidgetDispatcher
 import org.json.JSONObject
 import java.util.Locale
@@ -35,7 +46,9 @@ import kotlin.math.hypot
 
 class MainActivity : ComponentActivity(), SensorEventListener {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private var discoveryComposeView: ComposeView? = null
     private lateinit var tvClient: LGTVClient
     private var sensorManager: SensorManager? = null
     private var orientationSensor: Sensor? = null
@@ -195,7 +208,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onSetHardwareVolumeEnabled = { enabled -> setHardwareVolumeEnabled(enabled) },
                     onIsHardwareVolumeEnabled = { isHardwareVolumeEnabled() },
                     onShowSoftKeyboard = { showSoftKeyboard() },
-                    onHideSoftKeyboard = { hideSoftKeyboard() }
+                    onHideSoftKeyboard = { hideSoftKeyboard() },
+                    onOpenDiscovery = { showNativeTvDiscovery() }
                 ),
                 "Android"
             )
@@ -217,7 +231,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
         }
 
-        setContentView(webView)
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#08090d"))
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        setContentView(rootContainer)
 
         webView.loadUrl("file:///android_asset/remote.html")
         ScreenMirrorService.addStateListener(screenMirrorStatusListener)
@@ -250,6 +274,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (discoveryComposeView != null) {
+                    dismissNativeTvDiscovery()
+                    return
+                }
                 // Close TV keyboard dock first if visible, otherwise dismiss modals or send BACK to TV
                 webView.evaluateJavascript(
                     "(function(){var b=document.getElementById('tvImeAutoBar');if(b&&!b.classList.contains('hidden')){if(typeof window.closeTvImeBar==='function')window.closeTvImeBar({userDismissed:true});return 'ime_closed';}if(typeof closeApps==='function')closeApps();return 'send_back';})()"
@@ -260,6 +288,84 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
             }
         })
+    }
+
+    fun showNativeTvDiscovery() {
+        if (!::rootContainer.isInitialized) return
+        if (discoveryComposeView != null) return
+
+        val composeOverlay = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                LGTVRemoteTheme(dynamicColor = false) {
+                    val scanner = remember(tvClient) {
+                        AndroidLgWebOsDiscoveryEngine(
+                            context = applicationContext,
+                            activeHostProvider = { tvClient.host },
+                            activeModelProvider = { tvClient.tvModel },
+                            isPairedProvider = { ip -> tvClient.isHostPaired(ip) },
+                        )
+                    }
+                    val discoveryViewModel: TvDiscoveryViewModel = viewModel(
+                        key = "native_lg_tv_discovery",
+                        factory = TvDiscoveryViewModel.factory(
+                            scanner = scanner,
+                            initialConnectedIp = tvClient.host.takeIf { tvClient.isConnected },
+                            autoScanOnStart = false,
+                        ),
+                    )
+                    LaunchedEffect(discoveryViewModel) {
+                        discoveryViewModel.startScan(clearExisting = false)
+                    }
+                    DisposableEffect(discoveryViewModel) {
+                        onDispose { discoveryViewModel.stopScan() }
+                    }
+                    TvDiscoveryRoute(
+                        viewModel = discoveryViewModel,
+                        onTvSelected = { selectedTv ->
+                            connectDiscoveredTv(selectedTv)
+                            discoveryViewModel.markConnected(selectedTv.ip)
+                            dismissNativeTvDiscovery()
+                        },
+                        onClose = { dismissNativeTvDiscovery() },
+                    )
+                }
+            }
+        }
+
+        discoveryComposeView = composeOverlay
+        rootContainer.addView(
+            composeOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
+    fun dismissNativeTvDiscovery() {
+        val overlay = discoveryComposeView ?: return
+        discoveryComposeView = null
+        if (::rootContainer.isInitialized) {
+            rootContainer.removeView(overlay)
+        }
+    }
+
+    private fun connectDiscoveredTv(tv: DiscoveredLgTv) {
+        tvClient.updateSettings(
+            newHost = tv.ip,
+            newMac = tv.macAddress ?: tvClient.mac,
+            newPcUrl = tvClient.pcServerUrl,
+            newMode = "direct",
+        )
+        Toast.makeText(this, "Connecting to ${tv.name} (${tv.ip})…", Toast.LENGTH_SHORT).show()
+        if (::webView.isInitialized) {
+            webView.post {
+                try {
+                    webView.evaluateJavascript("if (typeof poll === 'function') poll();", null)
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     private fun showSettingsDialog() {
@@ -355,9 +461,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         layout.addView(btnWol)
 
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("⚙ LG TV Remote Settings")
             .setView(layout)
+            .setNeutralButton("Scan Nearby TVs") { _, _ ->
+                showNativeTvDiscovery()
+            }
             .setPositiveButton("Save & Connect") { _, _ ->
                 val newHost = inputHost.text.toString().trim()
                 val newMac = inputMac.text.toString().trim()
@@ -368,7 +477,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 webView.evaluateJavascript("if (typeof poll === 'function') poll();", null)
             }
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     private fun getDisplayRotationDegrees(): Int {

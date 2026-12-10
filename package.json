@@ -14,10 +14,8 @@
     "express": "^4.21.2"
   },
   "devDependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
-    "eslint": "^10.16.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

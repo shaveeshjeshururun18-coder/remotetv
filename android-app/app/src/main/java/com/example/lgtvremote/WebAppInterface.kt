@@ -22,7 +22,8 @@ class WebAppInterface(
     private val onSetHardwareVolumeEnabled: ((Boolean) -> Unit)? = null,
     private val onIsHardwareVolumeEnabled: (() -> Boolean)? = null,
     private val onShowSoftKeyboard: (() -> Unit)? = null,
-    private val onHideSoftKeyboard: (() -> Unit)? = null
+    private val onHideSoftKeyboard: (() -> Unit)? = null,
+    private val onOpenDiscovery: (() -> Unit)? = null
 ) {
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -71,6 +72,13 @@ class WebAppInterface(
     fun openSettings() {
         mainHandler.post {
             onOpenSettings?.invoke()
+        }
+    }
+
+    @JavascriptInterface
+    fun openNativeDiscovery() {
+        mainHandler.post {
+            onOpenDiscovery?.invoke()
         }
     }
 

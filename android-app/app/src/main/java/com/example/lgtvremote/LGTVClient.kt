@@ -108,6 +108,12 @@ class LGTVClient(private val context: Context) {
         connect()
     }
 
+    fun isHostPaired(ip: String): Boolean {
+        val cleanIp = ip.trim()
+        if (cleanIp.isEmpty()) return false
+        return !prefs.getString("tv_key_$cleanIp", "").isNullOrBlank()
+    }
+
     @Synchronized
     fun disconnect() {
         try { webSocket?.close(1000, "disconnect"); webSocket = null } catch (_: Exception) {}

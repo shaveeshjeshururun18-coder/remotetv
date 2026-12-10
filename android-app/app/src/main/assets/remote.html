@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="light-theme">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -9,10 +9,18 @@
     <meta property="og:description" content="Responsive LG webOS Smart TV remote control with D-pad, Magic Pointer trackpad, app launcher, volume &amp; input controls, and multi-TV discovery.">
     <!-- PWA & App Icons -->
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#111113">
+    <meta name="theme-color" content="#f8fafc">
+    <script>
+        try {
+            if (localStorage.getItem('ssj_theme') === 'dark') {
+                document.documentElement.classList.remove('light-theme');
+                document.documentElement.classList.add('dark');
+            }
+        } catch (_) {}
+    </script>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="SSJ Click">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -821,15 +829,52 @@
             color: #0f172a !important;
         }
         html.light-theme #cloudRelayModal .cloud-relay-card {
-            background: #f4f7fb !important;
+            background: #f6f9fc !important;
             border-color: rgba(15, 23, 42, 0.11) !important;
             color: #0f172a !important;
+        }
+        html.light-theme #cloudRelayModal .cloud-relay-card.is-mode-active {
+            background: #eef2ff !important;
+            border-color: rgba(79, 70, 229, 0.58) !important;
         }
         html.light-theme #cloudRelayModal input {
             background: #ffffff !important;
             border-color: rgba(15, 23, 42, 0.16) !important;
             color: #0f172a !important;
         }
+        html.light-theme #cloudRelayModal .text-slate-400 { color: #475569 !important; }
+        html.light-theme #cloudRelayModal .text-slate-300 { color: #334155 !important; }
+        html.light-theme #cloudRelayModal .text-slate-200 { color: #1e293b !important; }
+        html.light-theme #cloudRelayModal .text-emerald-300,
+        html.light-theme #cloudRelayModal .text-emerald-400 { color: #4338ca !important; }
+        html.light-theme #cloudRelayModal .text-cyan-300,
+        html.light-theme #cloudRelayModal .text-cyan-400 { color: #2563eb !important; }
+        html.light-theme #cloudRelayModal .ww-sheet-handle { background: rgba(15, 23, 42, 0.18) !important; }
+        html.light-theme #cloudRelayModal .ww-sheet-footer {
+            background: #f8fafc !important;
+            border-color: rgba(15, 23, 42, 0.10) !important;
+        }
+        html.light-theme #cloudRelayModal .ww-step-card {
+            background: #f8fafc !important;
+            border-color: rgba(15, 23, 42, 0.11) !important;
+            color: #0f172a !important;
+        }
+        html.light-theme #cloudRelayModal .ww-step-card.is-active {
+            background: #eef2ff !important;
+            border-color: rgba(79, 70, 229, 0.58) !important;
+        }
+        html.light-theme #cloudRelayModal .ww-step-icon {
+            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%) !important;
+            border-color: transparent !important;
+            color: #ffffff !important;
+        }
+        html.light-theme #cloudRelayModal .ww-sheet-primary-btn,
+        .ww-sheet-primary-btn {
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #7c3aed 100%) !important;
+            color: #ffffff !important;
+            box-shadow: 0 8px 20px -8px rgba(79, 70, 229, 0.65);
+        }
+        .ww-sheet-primary-btn:hover { filter: brightness(1.08); }
 
         /* Precision Touch Trackpad Surface (Apple TV / LG ThinQ Hardware Finish) */
         .trackpad-surface {
@@ -1300,7 +1345,7 @@
         /* LIGHT THEME OVERRIDES (html.light-theme)                      */
         /* ============================================================= */
         html.light-theme body {
-            background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 55%, #f8fafc 100%) !important;
+            background: linear-gradient(155deg, #ffffff 0%, #f8fafc 55%, #f1f5f9 100%) !important;
             color: #0f172a !important;
         }
         html.light-theme .remote-chassis {
@@ -1980,9 +2025,335 @@
         html.light-theme .quick-tool-tile .bg-slate-500\/15,
         html.light-theme .quick-tool-tile .bg-white\/\[0\.06\] { background: #f1f5f9 !important; color: #334155 !important; }
 
+        /* Signature Worldwide Anywhere Controls (Vibrant Sapphire-Indigo-Violet in Light & Dark) */
+        .ww-anywhere-pill-btn {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #7c3aed 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.24) !important;
+            color: #ffffff !important;
+            box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.65) !important;
+            transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 160ms ease;
+        }
+        .ww-anywhere-pill-btn:hover {
+            filter: brightness(1.08);
+            transform: translateY(-0.5px);
+            box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.78) !important;
+        }
+        .ww-anywhere-pill-btn:active { transform: scale(0.97); }
+        .ww-anywhere-pill-btn svg,
+        .ww-anywhere-pill-btn span { color: #ffffff !important; }
+
+        #quickTileAnywhereBtn {
+            background: linear-gradient(145deg, rgba(37, 99, 235, 0.22) 0%, rgba(124, 58, 237, 0.22) 100%) !important;
+            border-color: rgba(129, 140, 248, 0.55) !important;
+            box-shadow: 0 6px 18px -8px rgba(99, 102, 241, 0.45);
+        }
+        #quickTileAnywhereBtn .ww-tile-icon-badge {
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 52%, #9333ea 100%) !important;
+            color: #ffffff !important;
+            box-shadow: 0 4px 12px -2px rgba(79, 70, 229, 0.65);
+        }
+        html.light-theme #quickTileAnywhereBtn {
+            background: linear-gradient(145deg, #eef2ff 0%, #f5f3ff 100%) !important;
+            border-color: rgba(79, 70, 229, 0.38) !important;
+            box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.25) !important;
+        }
+        html.light-theme #quickTileAnywhereBtn #quickTileAnywhereLabel {
+            color: #3730a3 !important;
+        }
+        html.light-theme #quickTileAnywhereBtn #quickTileAnywhereSub {
+            color: #4f46e5 !important;
+        }
+
+        /* Organic Feature Discovery Band — Flagship Sapphire-Indigo-Violet Hero Card */
+        .feature-discovery-band {
+            background: #101628;
+            border: 1px solid rgba(129, 140, 248, 0.34);
+            color: #ffffff;
+            box-shadow: 0 18px 40px -18px rgba(79, 70, 229, 0.55);
+        }
+        .ww-hero-panel {
+            position: relative;
+            background:
+                radial-gradient(circle at 85% 18%, rgba(236, 72, 153, 0.26) 0%, transparent 46%),
+                radial-gradient(circle at 12% 85%, rgba(56, 189, 248, 0.24) 0%, transparent 48%),
+                linear-gradient(132deg, #172554 0%, #312e81 48%, #581c87 100%);
+            color: #ffffff;
+        }
+        .feature-discovery-kicker { color: #7dd3fc !important; }
+        .feature-discovery-meta { color: rgba(224, 231, 255, 0.80) !important; }
+        .feature-discovery-title { color: #ffffff !important; text-wrap: balance; }
+        .feature-discovery-body { color: rgba(241, 245, 249, 0.88) !important; }
+        .feature-discovery-divider { border-color: rgba(255, 255, 255, 0.14); }
+        .ww-cap-strip {
+            background: #0f1526;
+            border-color: rgba(255, 255, 255, 0.10);
+        }
+        .feature-discovery-item {
+            color: #f1f5f9;
+            transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .feature-discovery-item:hover { background: rgba(255, 255, 255, 0.05); }
+        .ww-cap-sub { color: #94a3b8; }
+        .feature-discovery-link { color: #818cf8; }
+        .feature-discovery-cta {
+            position: relative;
+            overflow: hidden;
+            background: #ffffff !important;
+            color: #1e3a8a !important;
+            box-shadow: 0 10px 24px -8px rgba(15, 23, 42, 0.45);
+            transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 160ms ease;
+        }
+        .feature-discovery-cta::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(110deg, transparent 25%, rgba(99, 102, 241, 0.24) 50%, transparent 75%);
+            transform: translateX(-120%);
+            animation: wwCtaSheen 4.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+            pointer-events: none;
+        }
+        .feature-discovery-cta:hover { filter: brightness(1.03); transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.55); }
+        .feature-discovery-cta:active { transform: scale(0.98); }
+        .feature-discovery-ghost {
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            color: #ffffff !important;
+            transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms ease;
+        }
+        .feature-discovery-ghost:hover { background: rgba(255, 255, 255, 0.24); color: #ffffff !important; }
+
+        /* Interactive Animated Global Relay Stage (Frosted Deep Navy Lens Inside Vibrant Hero) */
+        .ww-visual-stage {
+            position: relative;
+            background: rgba(8, 13, 36, 0.46) !important;
+            border: 1px solid rgba(255, 255, 255, 0.22) !important;
+            color: #ffffff !important;
+            backdrop-filter: blur(8px);
+            transition: border-color 180ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+        }
+        .ww-visual-stage:hover {
+            border-color: rgba(125, 211, 252, 0.62) !important;
+            transform: translateY(-1px);
+        }
+        .ww-visual-stage:active { transform: scale(0.99); }
+        .ww-visual-stage.is-burst {
+            border-color: rgba(56, 189, 248, 0.85) !important;
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28);
+        }
+        .ww-visual-stage.is-burst .ww-arc-pulse {
+            animation-duration: 0.72s;
+            stroke-width: 4.2;
+        }
+        .ww-visual-stage.is-burst .ww-globe-orbit-ring {
+            animation-duration: 2.2s;
+        }
+        .ww-node-box {
+            background: rgba(255, 255, 255, 0.14) !important;
+            border: 1px solid rgba(255, 255, 255, 0.28) !important;
+            color: #ffffff !important;
+            transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+        }
+        .ww-visual-stage.is-burst .ww-phone-node {
+            transform: scale(0.93);
+            border-color: rgba(56, 189, 248, 0.9) !important;
+        }
+        .ww-node-label { color: #ffffff !important; }
+        .ww-node-caption { color: rgba(224, 231, 255, 0.78) !important; }
+        .ww-mini-tv-frame {
+            position: relative;
+            width: 82px;
+            border-radius: 12px;
+            padding: 3px;
+            background: linear-gradient(160deg, #334155 0%, #090d16 100%);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            box-shadow: 0 8px 20px -4px rgba(2, 6, 23, 0.65);
+        }
+        .ww-mini-tv-screen {
+            position: relative;
+            height: 46px;
+            border-radius: 8px;
+            background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 55%, #0c1938 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 4px;
+            overflow: hidden;
+            transition: background 240ms ease, opacity 240ms ease, box-shadow 240ms ease;
+        }
+        .ww-mini-tv-screen.is-delivered {
+            background: linear-gradient(145deg, #1d4ed8 0%, #7c3aed 100%);
+            box-shadow: inset 0 0 18px rgba(56, 189, 248, 0.45);
+        }
+        .ww-mini-tv-screen.is-off {
+            background: #05080f;
+            box-shadow: inset 0 0 0 1px rgba(244, 114, 182, 0.35);
+        }
+        .ww-mini-tv-stand {
+            width: 24px;
+            height: 3px;
+            margin: 3px auto 0;
+            border-radius: 999px;
+            background: rgba(226, 232, 240, 0.55);
+        }
+        .ww-mini-tv-badge-txt { color: #7dd3fc !important; }
+        .ww-mini-tv-detail-txt { color: #e2e8f0 !important; }
+        .ww-test-btn {
+            background: rgba(255, 255, 255, 0.16) !important;
+            border: 1px solid rgba(255, 255, 255, 0.34) !important;
+            color: #ffffff !important;
+            transition: background-color 160ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease;
+        }
+        .ww-test-btn:hover {
+            background: rgba(255, 255, 255, 0.26) !important;
+            border-color: rgba(255, 255, 255, 0.55) !important;
+        }
+        .ww-test-btn:active { transform: scale(0.97); }
+        .ww-test-btn svg,
+        .ww-test-btn span { color: #ffffff !important; }
+        .ww-ripple-ring {
+            position: absolute;
+            inset: -4px;
+            border-radius: 16px;
+            border: 1.5px solid rgba(56, 189, 248, 0.72);
+            opacity: 0;
+            animation: wwRippleOut 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+            pointer-events: none;
+        }
+        .ww-ripple-ring-delay { animation-delay: 1.4s; }
+        .ww-tv-ack-ring {
+            position: absolute;
+            inset: -5px;
+            border-radius: 15px;
+            border: 1.5px solid rgba(244, 114, 182, 0.72);
+            opacity: 0;
+            animation: wwTvAckPulse 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+            pointer-events: none;
+        }
+        .ww-globe-orbit-ring {
+            transform-origin: 0px 0px;
+            animation: wwOrbitSpin 12s linear infinite;
+        }
+        .ww-arc-flow {
+            stroke-dasharray: 5 6;
+            animation: wwArcDash 1.4s linear infinite;
+        }
+        .ww-arc-pulse {
+            stroke-dasharray: 28 240;
+            animation: wwArcBeam 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        #quickTileAnywhereBtn:hover .ww-tile-globe {
+            transform: rotate(22deg) scale(1.08);
+        }
+        .ww-tile-globe {
+            transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        /* LG ThinQ Bottom Sheet Entrance */
+        .cloud-relay-sheet {
+            animation: cloudSheetSlideUp 260ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .ww-step-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            transition: border-color 180ms ease, background-color 180ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .ww-step-card:hover { border-color: rgba(129, 140, 248, 0.55); }
+        .ww-step-card.is-active {
+            background: rgba(79, 70, 229, 0.22);
+            border-color: rgba(129, 140, 248, 0.72);
+        }
+        .ww-step-icon {
+            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #ffffff !important;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+        }
+
+        @keyframes cloudSheetSlideUp {
+            from { opacity: 0; transform: translateY(28px) scale(0.985); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes wwCtaSheen {
+            0%, 62% { transform: translateX(-120%); }
+            100% { transform: translateX(130%); }
+        }
+        @keyframes wwRippleOut {
+            0% { transform: scale(0.92); opacity: 0.78; }
+            65% { transform: scale(1.28); opacity: 0; }
+            100% { transform: scale(1.28); opacity: 0; }
+        }
+        @keyframes wwTvAckPulse {
+            0%, 48% { transform: scale(0.94); opacity: 0; }
+            62% { transform: scale(1.0); opacity: 0.9; }
+            100% { transform: scale(1.22); opacity: 0; }
+        }
+        @keyframes wwOrbitSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes wwArcDash {
+            from { stroke-dashoffset: 22; }
+            to { stroke-dashoffset: 0; }
+        }
+        @keyframes wwArcBeam {
+            0% { stroke-dashoffset: 240; opacity: 0.15; }
+            18% { opacity: 1; }
+            82% { opacity: 1; }
+            100% { stroke-dashoffset: -28; opacity: 0.15; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .feature-discovery-cta::after,
+            .ww-ripple-ring,
+            .ww-tv-ack-ring,
+            .ww-globe-orbit-ring,
+            .ww-arc-flow,
+            .ww-arc-pulse,
+            .cloud-relay-sheet {
+                animation: none !important;
+            }
+        }
+
+        /* Light Theme Tuning: Rich Jewel Hero Card on Crisp White Canvas + Clean White Capability Footer */
+        html.light-theme .feature-discovery-band {
+            background: #ffffff;
+            border-color: rgba(79, 70, 229, 0.26);
+            box-shadow: 0 18px 38px -16px rgba(37, 99, 235, 0.34);
+        }
+        html.light-theme .ww-hero-panel {
+            background:
+                radial-gradient(circle at 86% 18%, rgba(244, 114, 182, 0.30) 0%, transparent 45%),
+                radial-gradient(circle at 12% 86%, rgba(56, 189, 248, 0.28) 0%, transparent 46%),
+                linear-gradient(132deg, #1d4ed8 0%, #4f46e5 50%, #7c3aed 100%);
+        }
+        html.light-theme #featureDiscoveryCollapsedBar {
+            background: linear-gradient(132deg, #eef2ff 0%, #f5f3ff 100%);
+            color: #1e1b4b;
+        }
+        html.light-theme #featureDiscoveryCollapsedBar .feature-discovery-kicker { color: #3730a3 !important; }
+        html.light-theme #featureDiscoveryCollapsedBar .feature-discovery-meta { color: #475569 !important; }
+        html.light-theme #featureDiscoveryCollapsedBar .feature-discovery-cta {
+            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%) !important;
+            color: #ffffff !important;
+        }
+        html.light-theme #featureDiscoveryCollapsedBar .feature-discovery-ghost {
+            background: #ffffff;
+            border-color: rgba(79, 70, 229, 0.24);
+            color: #3730a3 !important;
+        }
+        html.light-theme .ww-cap-strip {
+            background: #ffffff;
+            border-color: rgba(15, 23, 42, 0.08);
+        }
+        html.light-theme .feature-discovery-item { color: #0f172a; }
+        html.light-theme .feature-discovery-item:hover { background: #f8fafc; }
+        html.light-theme .ww-cap-sub { color: #475569; }
+        html.light-theme .feature-discovery-link { color: #4f46e5; }
+
         /* Mobile Top Header & Tools Sheet */
         html.light-theme #topMultiTvBar {
-            background: rgba(255, 255, 255, 0.94) !important;
+            background: rgba(255, 255, 255, 0.96) !important;
             border-color: rgba(15, 23, 42, 0.10) !important;
             box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.10) !important;
         }
@@ -1991,7 +2362,7 @@
             border-color: rgba(0, 122, 255, 0.25) !important;
             color: #0066d6 !important;
         }
-        html.light-theme #topMultiTvBar button:not(#mobileNearbyBtn):not(#mobileTvPickerBtn) {
+        html.light-theme #topMultiTvBar button:not(#mobileNearbyBtn):not(#mobileTvPickerBtn):not(#mobileCloudRelayBtn) {
             background: #f1f5f9 !important;
             border-color: rgba(15, 23, 42, 0.08) !important;
             color: #334155 !important;
@@ -2654,10 +3025,10 @@
                 <span class="hidden lg:inline">Nearby</span>
                 <span id="macNearbyCountBadge" class="hidden ml-0.5 px-1.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-mono font-bold tabular-nums">0</span>
             </button>
-            <button id="macCloudRelayBtn" type="button" onclick="openCloudRelayModal()" title="Control your home TV from anywhere in the world (Cloud Relay)" class="mac-toolbar-btn px-2 xl:px-2.5">
-                <span id="macCloudRelayDot" class="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0"></span>
-                <svg aria-hidden="true" class="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
-                <span id="macCloudRelayLabel" class="hidden lg:inline">Anywhere</span>
+            <button id="macCloudRelayBtn" type="button" onclick="openCloudRelayModal()" title="Control your home TV from anywhere in the world (Cloud Relay)" class="mac-toolbar-btn ww-anywhere-pill-btn px-2.5 xl:px-3">
+                <span id="macCloudRelayDot" class="w-1.5 h-1.5 rounded-full bg-sky-300 shrink-0"></span>
+                <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                <span id="macCloudRelayLabel" class="hidden lg:inline font-semibold">Anywhere</span>
             </button>
             <button onclick="scanAllTvs(false)" title="Scan Wi-Fi for LG TVs" class="mac-toolbar-btn px-2">
                 <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>
@@ -2931,7 +3302,7 @@
         <div id="macMainCanvas" class="flex-1 min-w-0 flex flex-col gap-3 md:h-full md:min-h-0 md:overflow-y-auto md:px-5 xl:px-6 md:py-4 xl:py-5 md:gap-5">
 
         <!-- STREAMLINED SINGLE-ROW MOBILE HEADER (APPLE TV / GOOGLE TV STYLE — DESKTOP USES TITLEBAR + SIDEBAR) -->
-        <div id="topMultiTvBar" class="md:hidden w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#111520]/95 border border-white/[0.09] shadow-lg">
+        <div id="topMultiTvBar" class="order-1 md:hidden w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#111520]/95 border border-white/[0.09] shadow-lg">
             <button
                 id="mobileTvPickerBtn"
                 type="button"
@@ -2945,18 +3316,18 @@
                 </div>
                 <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <div class="flex items-center gap-1.5 shrink-0">
-                <button id="mobileNearbyBtn" type="button" onclick="checkNearbyDevices(true)" class="h-8 px-2.5 rounded-xl bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 border border-[#0A84FF]/35 text-xs font-semibold text-sky-200 inline-flex items-center gap-1 transition whitespace-nowrap shrink-0">
-                    <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/></svg>
-                    <span>Nearby</span>
+            <div class="flex items-center gap-1 shrink-0">
+                <button id="mobileCloudRelayBtn" type="button" onclick="openCloudRelayModal()" aria-label="Control TV From Anywhere — Set up 4G/5G Cloud Relay" title="Worldwide Cloud Relay" class="ww-anywhere-pill-btn h-8 px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                    <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                    <span id="mobileCloudRelayLabel">Anywhere</span>
                 </button>
-                <button id="mobileCloudRelayBtn" type="button" onclick="openCloudRelayModal()" aria-label="Control TV From Anywhere" title="Worldwide Cloud Relay" class="w-8 h-8 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 inline-flex items-center justify-center transition shrink-0">
-                    <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                <button id="mobileNearbyBtn" type="button" onclick="checkNearbyDevices(true)" aria-label="Scan nearby Wi-Fi TVs" title="Scan nearby TVs" class="w-8 h-8 rounded-xl bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 border border-[#0A84FF]/35 text-sky-200 inline-flex items-center justify-center transition shrink-0">
+                    <svg aria-hidden="true" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/></svg>
                 </button>
                 <button id="mobileThemeBtn" type="button" onclick="toggleThemeMode()" aria-label="Toggle Light or Dark Theme" title="Switch Light or Dark Theme" class="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 inline-flex items-center justify-center transition shrink-0">
-                    <span id="mobileThemeIcon" class="inline-flex items-center justify-center"><svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+                    <span id="mobileThemeIcon" class="inline-flex items-center justify-center"><svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
                 </button>
-                <button onclick="openSpotlightModal()" aria-label="Spotlight Search" class="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 inline-flex items-center justify-center transition shrink-0">
+                <button onclick="openSpotlightModal()" aria-label="Spotlight Search" class="hidden min-[420px]:inline-flex w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 items-center justify-center transition shrink-0">
                     <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
                 </button>
                 <button id="mobileToolsBtn" type="button" onclick="openMobileToolsSheet()" aria-label="More TV controls and settings" class="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 inline-flex items-center justify-center transition shrink-0">
@@ -3069,7 +3440,7 @@
             data-testid="nearby-device-prompt"
             role="region"
             aria-label="Nearby Smart TV detected"
-            class="hidden w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-cyan-500/[0.09] border border-cyan-400/35 text-slate-100 shadow-lg"
+            class="order-2 hidden w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-cyan-500/[0.09] border border-cyan-400/35 text-slate-100 shadow-lg"
         >
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
                 <div class="relative w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
@@ -3115,7 +3486,7 @@
         </div>
 
         <!-- AUTO-DETECTED ENCRYPTED HANDSHAKE BANNER (SHOWN WHEN ACTIVE TV NEEDS LOCAL BRIDGE AUTH) -->
-        <div id="encryptedHandshakeBanner" class="hidden w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-amber-100 shadow-lg">
+        <div id="encryptedHandshakeBanner" class="order-3 hidden w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-amber-100 shadow-lg">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
                 <svg aria-hidden="true" class="w-4 h-4 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
                 <div class="min-w-0">
@@ -3129,7 +3500,7 @@
         </div>
 
         <!-- WORLDWIDE CLOUD RELAY ACTIVE STATUS BANNER -->
-        <div id="cloudRelayActiveBanner" role="status" class="hidden w-full rounded-2xl bg-emerald-500/12 border border-emerald-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <div id="cloudRelayActiveBanner" role="status" class="order-4 hidden w-full rounded-2xl bg-emerald-500/12 border border-emerald-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
                 <div class="min-w-0">
@@ -3147,8 +3518,22 @@
         <!-- DIRECT-ACCESS QUICK TOOLS DECK (LG THINQ / SMARTTHINGS STYLE)       -->
         <!-- One-tap Cast, Screen Mirror, Voice, Pro Studio & Tools (No Menus)   -->
         <!-- =================================================================== -->
-        <section id="quickToolsDeck" aria-label="Quick TV Tools" class="w-full">
+        <section id="quickToolsDeck" aria-label="Quick TV Tools" class="order-5 w-full shrink-0">
             <div class="flex items-stretch gap-2 overflow-x-auto pb-0.5 snap-x lg:grid lg:grid-flow-col lg:auto-cols-fr lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <!-- 0. Control TV From Anywhere (Worldwide Cloud Relay — Featured Tile #1) -->
+                <button
+                    id="quickTileAnywhereBtn"
+                    type="button"
+                    onclick="openCloudRelayModal()"
+                    class="quick-tool-tile snap-start min-w-[96px] lg:min-w-0 min-h-[62px] px-2.5 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0 lg:shrink"
+                >
+                    <span class="ww-tile-icon-badge w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0">
+                        <svg aria-hidden="true" class="ww-tile-globe w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    </span>
+                    <span id="quickTileAnywhereLabel" class="text-[11px] font-bold text-white whitespace-nowrap leading-tight">Anywhere</span>
+                    <span id="quickTileAnywhereSub" class="hidden xl:block text-[10px] text-indigo-200 whitespace-nowrap leading-none">4G/5G · World</span>
+                </button>
+
                 <!-- 1. Cast Media (HTTP 206 or Universal DLNA fallback across all TV brands) -->
                 <button
                     id="quickTileCastBtn"
@@ -3269,7 +3654,7 @@
         <!-- =================================================================== -->
         <!-- SECTION 1: LG MAGIC REMOTE (HORIZONTAL RECTANGLE ON DESKTOP)        -->
         <!-- =================================================================== -->
-        <section id="remoteHeroSection" class="w-full flex flex-col items-center md:items-stretch">
+        <section id="remoteHeroSection" class="order-7 lg:order-6 w-full shrink-0 flex flex-col items-center md:items-stretch">
             
             <!-- Hidden legacy status anchors kept for compatibility with existing JS telemetry sync -->
             <div class="hidden" aria-hidden="true">
@@ -4164,9 +4549,254 @@
         </section>
 
         <!-- =================================================================== -->
+        <!-- ORGANIC FEATURE DISCOVERY BAND (ANIMATED WORLDWIDE RELAY SHOWCASE)  -->
+        <!-- Mobile: Right below Quick Tools (order-6) · Desktop: Below Remote   -->
+        <!-- =================================================================== -->
+        <section id="featureDiscoveryBand" aria-label="Discover Remote Features" class="order-6 lg:order-7 feature-discovery-band w-full shrink-0 rounded-2xl overflow-hidden">
+            <!-- Collapsed Quiet Summary Bar (shown when user folds the guide) -->
+            <div id="featureDiscoveryCollapsedBar" class="hidden px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex items-center gap-2 text-xs">
+                    <span class="font-semibold feature-discovery-kicker whitespace-nowrap shrink-0">Control TV Anywhere</span>
+                    <span aria-hidden="true" class="feature-discovery-meta">·</span>
+                    <span class="feature-discovery-meta truncate">4G/5G Worldwide Relay, Smart Audio Memory, Screen Mirror &amp; Multi-Brand TVs</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="openCloudRelayModal()" class="feature-discovery-cta min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                        Open Anywhere
+                    </button>
+                    <button type="button" onclick="toggleFeatureDiscoveryBand(false)" class="feature-discovery-ghost min-h-[38px] px-3 rounded-xl text-xs font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+                        Show
+                    </button>
+                </div>
+            </div>
+
+            <!-- Expanded Visual Worldwide Relay Showcase -->
+            <div id="featureDiscoveryExpandedBody">
+                <div class="ww-hero-panel p-4 sm:p-5 lg:px-6 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
+                    <!-- Interactive Live Signal Simulator Stage (LG ThinQ Hero Visual Style) -->
+                    <button
+                        id="worldwideVisualStageBtn"
+                        type="button"
+                        data-preview-state="idle"
+                        onclick="triggerWorldwideSignalPreview()"
+                        aria-label="Test live Worldwide TV signal preview"
+                        class="ww-visual-stage lg:col-span-5 lg:order-2 w-full rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer flex flex-col gap-2"
+                    >
+                        <div class="relative flex items-center justify-between gap-2 w-full">
+                            <!-- Left Node: Phone Anywhere on Earth -->
+                            <div class="flex flex-col items-center gap-1 z-10 shrink-0">
+                                <div class="ww-phone-node relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl ww-node-box flex items-center justify-center">
+                                    <span aria-hidden="true" class="ww-ripple-ring"></span>
+                                    <span aria-hidden="true" class="ww-ripple-ring ww-ripple-ring-delay"></span>
+                                    <svg aria-hidden="true" class="w-5 h-5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+                                </div>
+                                <span class="ww-node-label text-[10px] font-semibold tracking-tight whitespace-nowrap">Your Phone</span>
+                                <span class="text-[9px] ww-node-caption whitespace-nowrap leading-none">4G / 5G</span>
+                            </div>
+
+                            <!-- Center Animated Signal Arc + Orbital Globe -->
+                            <div class="relative flex-1 h-16 sm:h-[72px] flex items-center justify-center min-w-[100px]">
+                                <svg aria-hidden="true" viewBox="0 0 220 76" class="w-full h-full overflow-visible">
+                                    <defs>
+                                        <linearGradient id="wwSignalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                            <stop offset="0%" stop-color="#38bdf8" />
+                                            <stop offset="50%" stop-color="#a78bfa" />
+                                            <stop offset="100%" stop-color="#f472b6" />
+                                        </linearGradient>
+                                    </defs>
+                                    <!-- Base subtle arc -->
+                                    <path d="M 6 44 Q 110 -4 214 44" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.30" stroke-width="2" />
+                                    <!-- Animated dashed relay stream -->
+                                    <path class="ww-arc-flow" d="M 6 44 Q 110 -4 214 44" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.92" stroke-width="2.2" stroke-linecap="round" />
+                                    <!-- High-speed traveling command light-packet -->
+                                    <path class="ww-arc-pulse" d="M 6 44 Q 110 -4 214 44" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" />
+
+                                    <!-- Center Orbital Globe -->
+                                    <g transform="translate(110, 42)">
+                                        <circle r="20" fill="rgba(56, 189, 248, 0.16)" stroke="url(#wwSignalGrad)" stroke-opacity="0.78" stroke-width="1.5" />
+                                        <ellipse rx="9.5" ry="20" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.58" stroke-width="1.1" />
+                                        <line x1="-19" y1="0" x2="19" y2="0" stroke="url(#wwSignalGrad)" stroke-opacity="0.52" stroke-width="1.1" />
+                                        <path d="M -16 -9 Q 0 -4 16 -9" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.45" stroke-width="1" />
+                                        <path d="M -16 9 Q 0 4 16 9" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.45" stroke-width="1" />
+                                        <!-- Rotating orbital satellite ring -->
+                                        <g class="ww-globe-orbit-ring">
+                                            <circle r="25" fill="none" stroke="url(#wwSignalGrad)" stroke-opacity="0.42" stroke-width="1" stroke-dasharray="3 5" />
+                                            <circle cx="0" cy="-25" r="2.8" fill="#38bdf8" />
+                                            <circle cx="0" cy="25" r="2.2" fill="#f472b6" />
+                                        </g>
+                                    </g>
+                                </svg>
+                            </div>
+
+                            <!-- Right Node: Live Mini OLED Smart TV Screen -->
+                            <div class="flex flex-col items-center gap-1 z-10 shrink-0">
+                                <div class="ww-mini-tv-frame">
+                                    <span aria-hidden="true" class="ww-tv-ack-ring"></span>
+                                    <div id="wwMiniTvScreen" class="ww-mini-tv-screen">
+                                        <span id="wwMiniTvBadge" class="ww-mini-tv-badge-txt text-[9px] font-mono font-bold tracking-wider leading-none whitespace-nowrap">LIVE TV</span>
+                                        <span id="wwMiniTvDetail" class="ww-mini-tv-detail-txt text-[8px] mt-1 leading-tight text-center truncate w-full">Ready · Any Brand</span>
+                                    </div>
+                                    <div class="ww-mini-tv-stand" aria-hidden="true"></div>
+                                </div>
+                                <span class="ww-node-label text-[10px] font-semibold tracking-tight whitespace-nowrap">Home TV</span>
+                            </div>
+                        </div>
+
+                        <!-- Live Preview Micro-Status Readout -->
+                        <div class="flex items-center justify-between gap-2 pt-1.5 border-t feature-discovery-divider text-[11px]">
+                            <span id="wwStageStatusText" class="font-medium feature-discovery-kicker truncate">Tap stage or Test Signal to preview</span>
+                            <span class="feature-discovery-meta whitespace-nowrap shrink-0">Interactive demo</span>
+                        </div>
+                    </button>
+
+                    <!-- Copy & Clear Primary CTA -->
+                    <div class="lg:col-span-7 lg:order-1 min-w-0 flex flex-col gap-3">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs min-w-0">
+                                    <span class="font-semibold feature-discovery-kicker">Worldwide Cloud Relay</span>
+                                    <span aria-hidden="true" class="feature-discovery-meta">·</span>
+                                    <span class="feature-discovery-meta">4G/5G &amp; remote Wi-Fi</span>
+                                    <span aria-hidden="true" class="feature-discovery-meta">·</span>
+                                    <span class="feature-discovery-meta">LG, Samsung, Sony, Roku &amp; more</span>
+                                </div>
+                                <button
+                                    id="featureDiscoveryCollapseBtn"
+                                    type="button"
+                                    onclick="toggleFeatureDiscoveryBand(true)"
+                                    aria-label="Hide feature guide"
+                                    title="Minimize showcase"
+                                    class="feature-discovery-ghost w-8 h-8 rounded-lg inline-flex items-center justify-center text-sm leading-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                                >&times;</button>
+                            </div>
+                            <h2 class="mt-1.5 text-base sm:text-xl font-bold tracking-tight leading-snug feature-discovery-title">
+                                Control your home TV from anywhere in the world
+                            </h2>
+                            <p class="mt-1 text-xs sm:text-[13px] leading-relaxed feature-discovery-body">
+                                Keep one home device in Home Bridge mode, then use your phone over 4G/5G to change volume, launch apps, turn off the TV, or send on-screen messages live.
+                            </p>
+                        </div>
+
+                        <div class="flex items-center gap-2 flex-nowrap">
+                            <button
+                                id="featureDiscoveryAnywhereCta"
+                                type="button"
+                                onclick="openCloudRelayModal()"
+                                class="feature-discovery-cta min-h-[44px] sm:min-h-[42px] px-4 sm:px-5 rounded-xl text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >
+                                Set Up Anywhere
+                            </button>
+                            <button
+                                id="wwTestSignalBtn"
+                                type="button"
+                                onclick="triggerWorldwideSignalPreview()"
+                                class="ww-test-btn min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                            >
+                                <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                                <span>Test Signal</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hairline-Separated 3-Capability Strip (Horizontal Snap on Mobile · 3-Column Grid on Desktop) -->
+                <div class="ww-cap-strip flex overflow-x-auto snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:overflow-visible border-t divide-x divide-slate-200/70 dark:divide-white/10">
+                    <button
+                        type="button"
+                        onclick="openAudioMemoryModal()"
+                        class="feature-discovery-item snap-start min-w-[230px] md:min-w-0 shrink-0 md:shrink text-left px-4 py-3 sm:px-5 lg:px-6 flex flex-col justify-between gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs sm:text-[13px] font-semibold whitespace-nowrap">01. Smart Audio Memory</span>
+                            <span class="text-xs font-semibold feature-discovery-link whitespace-nowrap shrink-0">Configure</span>
+                        </div>
+                        <p class="text-[11px] sm:text-xs leading-relaxed ww-cap-sub line-clamp-2">
+                            Remembers ideal volume &amp; sound per app with a Safe Volume Cap.
+                        </p>
+                    </button>
+
+                    <button
+                        type="button"
+                        onclick="openScreenMirrorModal()"
+                        class="feature-discovery-item snap-start min-w-[230px] md:min-w-0 shrink-0 md:shrink text-left px-4 py-3 sm:px-5 lg:px-6 flex flex-col justify-between gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs sm:text-[13px] font-semibold whitespace-nowrap">02. Cast &amp; Screen Mirror</span>
+                            <span class="text-xs font-semibold feature-discovery-link whitespace-nowrap shrink-0">Start</span>
+                        </div>
+                        <p class="text-[11px] sm:text-xs leading-relaxed ww-cap-sub line-clamp-2">
+                            Stream photos, videos, or your live screen straight to your TV.
+                        </p>
+                    </button>
+
+                    <button
+                        type="button"
+                        onclick="openPairingManager()"
+                        class="feature-discovery-item snap-start min-w-[230px] md:min-w-0 shrink-0 md:shrink text-left px-4 py-3 sm:px-5 lg:px-6 flex flex-col justify-between gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs sm:text-[13px] font-semibold whitespace-nowrap">03. Any Smart TV Brand</span>
+                            <span class="text-xs font-semibold feature-discovery-link whitespace-nowrap shrink-0">Manage</span>
+                        </div>
+                        <p class="text-[11px] sm:text-xs leading-relaxed ww-cap-sub line-clamp-2">
+                            One remote for LG, Samsung, Sony, Roku, Android TV, Fire TV &amp; Hisense.
+                        </p>
+                    </button>
+                </div>
+            </div>
+        </section>
+        <script>
+        (function () {
+            const WW_PREVIEW_CMDS = [
+                { id: 'power_off', label: 'Turn Off TV', tvBadge: 'POWER OFF', tvDetail: 'Living Room · Standby', latencyMs: 112, tvPowerOn: false },
+                { id: 'vol_25', label: 'Set Volume 25%', tvBadge: 'VOL 25%', tvDetail: 'Cinema Sound · Balanced', latencyMs: 96, tvPowerOn: true },
+                { id: 'mute', label: 'Mute Living Room', tvBadge: 'MUTED', tvDetail: 'Audio silenced remotely', latencyMs: 104, tvPowerOn: true },
+                { id: 'tv_msg', label: 'Send TV Message', tvBadge: 'MESSAGE', tvDetail: '"Home in 10 mins!"', latencyMs: 118, tvPowerOn: true }
+            ];
+            let wwPreviewIdx = -1;
+            let wwPreviewDeliverTimer = null;
+            let wwPreviewSettleTimer = null;
+
+            window.triggerWorldwideSignalPreview = function triggerWorldwideSignalPreview() {
+                const stage = document.getElementById('worldwideVisualStageBtn');
+                const tvScreen = document.getElementById('wwMiniTvScreen');
+                const tvBadge = document.getElementById('wwMiniTvBadge');
+                const tvDetail = document.getElementById('wwMiniTvDetail');
+                const statusText = document.getElementById('wwStageStatusText');
+                if (!stage || !tvScreen) return;
+
+                wwPreviewIdx = (wwPreviewIdx + 1) % WW_PREVIEW_CMDS.length;
+                const cmd = WW_PREVIEW_CMDS[wwPreviewIdx];
+                if (typeof window.playTactileClick === 'function') window.playTactileClick('tap');
+
+                clearTimeout(wwPreviewDeliverTimer);
+                clearTimeout(wwPreviewSettleTimer);
+
+                stage.classList.add('is-burst');
+                stage.setAttribute('data-preview-state', 'sending');
+                if (statusText) statusText.textContent = `Sending "${cmd.label}" over 4G/5G…`;
+
+                wwPreviewDeliverTimer = setTimeout(() => {
+                    tvScreen.classList.remove('is-off', 'is-delivered');
+                    tvScreen.classList.add(cmd.tvPowerOn ? 'is-delivered' : 'is-off');
+                    if (tvBadge) tvBadge.textContent = cmd.tvBadge;
+                    if (tvDetail) tvDetail.textContent = cmd.tvDetail;
+                    stage.setAttribute('data-preview-state', 'delivered');
+                    if (statusText) statusText.textContent = `Home TV updated (${cmd.tvBadge}) · ${cmd.latencyMs}ms`;
+                    if (typeof window.playTactileClick === 'function') window.playTactileClick('ok');
+
+                    wwPreviewSettleTimer = setTimeout(() => {
+                        stage.classList.remove('is-burst');
+                    }, 900);
+                }, 340);
+            };
+        })();
+        </script>
+
+        <!-- =================================================================== -->
         <!-- UNIFIED COMPANION HUB (HORIZONTAL BELOW REMOTE ON DESKTOP)          -->
         <!-- =================================================================== -->
-        <section id="companionDeckSection" class="w-full flex flex-col gap-3.5 pt-3 border-t border-white/10">
+        <section id="companionDeckSection" class="order-8 w-full shrink-0 flex flex-col gap-3.5 pt-3 border-t border-white/10">
             <!-- Unified Header + Desktop/Mobile Tabs -->
             <div class="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div class="flex items-center gap-2 flex-wrap">
@@ -11108,8 +11738,9 @@
         };
 
         function applySavedTheme(theme) {
-            const isLight = theme === "light";
+            const isLight = theme !== "dark";
             document.documentElement.classList.toggle("light-theme", isLight);
+            document.documentElement.classList.toggle("dark", !isLight);
             const moonSvg = '<svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
             const sunSvg = '<svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
             const icon = origGetById("themeToggleIcon");
@@ -11125,11 +11756,11 @@
             const mobileBtn = origGetById("mobileThemeBtn");
             if (mobileBtn) mobileBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
             const themeMeta = document.querySelector('meta[name="theme-color"]');
-            if (themeMeta) themeMeta.setAttribute("content", isLight ? "#f3f6fb" : "#111113");
+            if (themeMeta) themeMeta.setAttribute("content", isLight ? "#f8fafc" : "#111113");
         }
 
         window.setThemeMode = function (theme) {
-            const normalized = theme === "light" ? "light" : "dark";
+            const normalized = theme === "dark" ? "dark" : "light";
             if (typeof localStorage !== "undefined") localStorage.setItem("ssj_theme", normalized);
             applySavedTheme(normalized);
         };
@@ -11159,7 +11790,9 @@
 
         window.addEventListener("DOMContentLoaded", () => {
             if (typeof localStorage !== "undefined") {
-                applySavedTheme(localStorage.getItem("ssj_theme") || "dark");
+                applySavedTheme(localStorage.getItem("ssj_theme") || "light");
+            } else {
+                applySavedTheme("light");
             }
             window.scanAllTvs(true);
             renderTopTvPills();
@@ -11620,50 +12253,100 @@
     <!-- ========================================================================= -->
     <!-- UPGRADE 4D: WORLDWIDE CLOUD RELAY TV CONTROL MODAL (FIREBASE REAL-TIME)   -->
     <!-- ========================================================================= -->
-    <div id="cloudRelayModal" onclick="if(event.target===this) closeCloudRelayModal()" role="dialog" aria-modal="true" aria-labelledby="cloudRelayModalTitle" class="hidden fixed inset-0 z-[74] bg-black/72 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-        <div class="cloud-relay-sheet w-full max-w-[560px] rounded-2xl bg-[#131722] border border-white/15 shadow-2xl overflow-hidden text-white flex flex-col max-h-[90vh]">
-            <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+    <div id="cloudRelayModal" onclick="if(event.target===this) closeCloudRelayModal()" role="dialog" aria-modal="true" aria-labelledby="cloudRelayModalTitle" class="hidden fixed inset-0 z-[74] bg-black/55 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="cloud-relay-sheet w-full max-w-[560px] rounded-t-3xl sm:rounded-2xl bg-[#131722] border-t sm:border border-white/15 shadow-2xl overflow-hidden text-white flex flex-col max-h-[90vh]">
+            <!-- Mobile Bottom-Sheet Drag Handle (LG ThinQ / iOS Sheet Pattern) -->
+            <div class="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0" aria-hidden="true">
+                <span class="ww-sheet-handle w-10 h-1.5 rounded-full bg-white/20"></span>
+            </div>
+            <div class="px-5 py-3.5 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
                         <span id="cloudModalConnDot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-                        <h2 id="cloudRelayModalTitle" class="text-sm font-bold tracking-tight truncate">Control TV From Anywhere</h2>
+                        <h2 id="cloudRelayModalTitle" class="text-sm sm:text-base font-bold tracking-tight truncate">Control TV From Anywhere</h2>
                     </div>
                     <p class="text-[11px] text-slate-400 mt-0.5">Private Cloud Relay over 4G/5G or remote Wi-Fi via your Home Bridge</p>
                 </div>
-                <button type="button" onclick="closeCloudRelayModal()" aria-label="Close Worldwide TV Control" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 transition shrink-0">&times;</button>
+                <button type="button" onclick="closeCloudRelayModal()" aria-label="Close Worldwide TV Control" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 transition shrink-0">&times;</button>
             </div>
 
             <div class="p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto">
-                <!-- 1. Google Account Authentication Card -->
+                <!-- 1. Illustrated 3-Step Visual Walkthrough (LG ThinQ Setup Cards) -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-semibold text-slate-300">How Worldwide Control Works</span>
+                        <span class="text-[11px] text-slate-400">Tap any step</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button
+                            id="cloudGuideStep-1"
+                            type="button"
+                            onclick="selectCloudGuideStep(1)"
+                            class="ww-step-card is-active rounded-2xl p-2.5 text-left flex flex-col gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        >
+                            <div class="ww-step-icon w-8 h-8 rounded-xl flex items-center justify-center text-white">
+                                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                            </div>
+                            <span class="text-[11px] font-bold leading-tight">1. Home Bridge</span>
+                            <span class="text-[10px] text-slate-400 leading-snug">Leave 1 home device on Wi-Fi</span>
+                        </button>
+                        <button
+                            id="cloudGuideStep-2"
+                            type="button"
+                            onclick="selectCloudGuideStep(2)"
+                            class="ww-step-card rounded-2xl p-2.5 text-left flex flex-col gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        >
+                            <div class="ww-step-icon w-8 h-8 rounded-xl flex items-center justify-center text-white">
+                                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            </div>
+                            <span class="text-[11px] font-bold leading-tight">2. Google Link</span>
+                            <span class="text-[10px] text-slate-400 leading-snug">Private account-only sync</span>
+                        </button>
+                        <button
+                            id="cloudGuideStep-3"
+                            type="button"
+                            onclick="selectCloudGuideStep(3)"
+                            class="ww-step-card rounded-2xl p-2.5 text-left flex flex-col gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        >
+                            <div class="ww-step-icon w-8 h-8 rounded-xl flex items-center justify-center text-white">
+                                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+                            </div>
+                            <span class="text-[11px] font-bold leading-tight">3. 4G/5G Control</span>
+                            <span class="text-[10px] text-slate-400 leading-snug">Tap buttons from anywhere</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Google Account Authentication Card -->
                 <div class="cloud-relay-card rounded-xl bg-black/35 border border-white/10 p-3.5 flex items-center justify-between gap-3 flex-wrap">
                     <div class="min-w-0 flex-1">
-                        <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Cloud Relay Account</div>
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Cloud Relay Account</div>
                         <div id="cloudAuthUserLabel" class="text-xs font-bold mt-0.5 leading-snug">Sign in to link your home TV to the cloud</div>
                         <div id="cloudAuthSubLabel" class="text-[11px] text-slate-400 leading-snug mt-0.5">Only devices signed into your Google account can access your TV.</div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        <button type="button" id="cloudSignInBtn" onclick="cloudRelaySignIn()" class="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition inline-flex items-center gap-1.5">
+                        <button type="button" id="cloudSignInBtn" onclick="cloudRelaySignIn()" class="ww-sheet-primary-btn min-h-[40px] px-4 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5">
                             <span>Sign in with Google</span>
                         </button>
-                        <button type="button" id="cloudSignOutBtn" onclick="cloudRelaySignOut()" class="hidden h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-xs font-semibold text-slate-200 transition">
+                        <button type="button" id="cloudSignOutBtn" onclick="cloudRelaySignOut()" class="hidden min-h-[40px] px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-xs font-semibold text-slate-200 transition">
                             Sign Out
                         </button>
                     </div>
                 </div>
 
-                <!-- 2. Operating Mode Selector -->
+                <!-- 3. Operating Mode Selector -->
                 <div class="flex flex-col gap-1.5">
-                    <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Connection Mode</div>
+                    <div class="text-xs font-semibold text-slate-300">Connection Mode</div>
                     <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="TV Remote Connection Mode">
-                        <button type="button" id="cloudModeBtn-local" onclick="setCloudRelayMode('local')" class="cloud-relay-card p-2.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 text-left transition flex flex-col gap-1">
+                        <button type="button" id="cloudModeBtn-local" onclick="setCloudRelayMode('local')" class="cloud-relay-card is-mode-active p-2.5 rounded-xl border border-indigo-400/70 bg-indigo-500/20 text-left transition flex flex-col gap-1 min-h-[44px]">
                             <span class="text-xs font-bold">Local Wi-Fi</span>
                             <span class="text-[10px] text-slate-400 leading-snug">Direct home LAN</span>
                         </button>
-                        <button type="button" id="cloudModeBtn-home_bridge" onclick="setCloudRelayMode('home_bridge')" class="cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 text-left transition flex flex-col gap-1">
+                        <button type="button" id="cloudModeBtn-home_bridge" onclick="setCloudRelayMode('home_bridge')" class="cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 text-left transition flex flex-col gap-1 min-h-[44px]">
                             <span class="text-xs font-bold">Home Bridge</span>
                             <span class="text-[10px] text-slate-400 leading-snug">Stay home · relay TV</span>
                         </button>
-                        <button type="button" id="cloudModeBtn-global_remote" onclick="setCloudRelayMode('global_remote')" class="cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 text-left transition flex flex-col gap-1">
+                        <button type="button" id="cloudModeBtn-global_remote" onclick="setCloudRelayMode('global_remote')" class="cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 text-left transition flex flex-col gap-1 min-h-[44px]">
                             <span class="text-xs font-bold">Worldwide</span>
                             <span class="text-[10px] text-slate-400 leading-snug">Control from 4G/5G</span>
                         </button>
@@ -11673,7 +12356,7 @@
                 <!-- Error / Status Notice -->
                 <div id="cloudRelayNotice" class="hidden rounded-xl px-3.5 py-2.5 text-xs border"></div>
 
-                <!-- 3A. Home Bridge Configuration Panel -->
+                <!-- 4A. Home Bridge Configuration Panel -->
                 <div id="cloudHomeBridgePanel" class="hidden cloud-relay-card rounded-xl bg-black/30 border border-emerald-500/25 p-3.5 flex flex-col gap-3">
                     <div class="flex items-center justify-between gap-2">
                         <div>
@@ -11694,17 +12377,17 @@
                     </div>
                     <div class="flex items-center justify-between gap-3 flex-wrap pt-1">
                         <div id="cloudBridgeTargetSummary" class="text-[11px] font-mono text-slate-400 truncate">Target TV: LG 32LM636BPTB · 192.168.1.2</div>
-                        <button type="button" id="cloudToggleBridgeBtn" onclick="toggleHomeBridgeHost()" class="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shrink-0">
+                        <button type="button" id="cloudToggleBridgeBtn" onclick="toggleHomeBridgeHost()" class="min-h-[40px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shrink-0">
                             Start Home Bridge
                         </button>
                     </div>
                 </div>
 
-                <!-- 3B. Worldwide Remote Control Panel -->
+                <!-- 4B. Worldwide Remote Control Panel -->
                 <div id="cloudGlobalRemotePanel" class="hidden flex flex-col gap-3">
                     <div class="flex items-center justify-between">
-                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your Paired Home Bridges</div>
-                        <button type="button" onclick="refreshCloudBridges()" class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 transition">Refresh</button>
+                        <div class="text-xs font-semibold text-slate-300">Your Paired Home Bridges</div>
+                        <button type="button" onclick="refreshCloudBridges()" class="text-xs font-semibold text-cyan-400 hover:text-cyan-300 transition">Refresh</button>
                     </div>
                     <div id="cloudBridgesList" class="flex flex-col gap-2">
                         <div class="cloud-relay-card rounded-xl bg-black/25 border border-white/10 p-3 text-xs text-slate-400">
@@ -11716,10 +12399,10 @@
                     <div id="cloudGlobalQuickTest" class="hidden cloud-relay-card rounded-xl bg-black/30 border border-cyan-400/25 p-3.5 flex flex-col gap-2.5">
                         <div class="text-xs font-bold text-cyan-300">Quick Global Test &amp; TV Message</div>
                         <div class="grid grid-cols-4 gap-1.5">
-                            <button type="button" onclick="sendCloudQuickTest({ action: 'vol_down' })" class="h-8 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Vol −</button>
-                            <button type="button" onclick="sendCloudQuickTest({ action: 'vol_up' })" class="h-8 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Vol +</button>
-                            <button type="button" onclick="sendCloudQuickTest({ action: 'mute_toggle' })" class="h-8 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Mute</button>
-                            <button type="button" onclick="sendCloudQuickTest({ action: 'power_toggle' })" class="h-8 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] font-bold text-rose-200 transition">Power</button>
+                            <button type="button" onclick="sendCloudQuickTest({ action: 'vol_down' })" class="h-9 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Vol −</button>
+                            <button type="button" onclick="sendCloudQuickTest({ action: 'vol_up' })" class="h-9 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Vol +</button>
+                            <button type="button" onclick="sendCloudQuickTest({ action: 'mute_toggle' })" class="h-9 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold transition">Mute</button>
+                            <button type="button" onclick="sendCloudQuickTest({ action: 'power_toggle' })" class="h-9 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] font-bold text-rose-200 transition">Power</button>
                         </div>
                         <div class="flex items-center gap-2">
                             <input id="cloudQuickMsgInput" type="text" maxlength="160" placeholder="Send a message to your TV screen from anywhere..." class="flex-1 h-9 rounded-xl bg-[#0b0f18] border border-white/15 px-3 text-xs text-white outline-none focus:border-cyan-400" />
@@ -11728,26 +12411,16 @@
                     </div>
                 </div>
 
-                <!-- 4. Live Cloud Command Activity -->
+                <!-- 5. Live Cloud Command Activity -->
                 <div id="cloudActivitySection" class="hidden flex flex-col gap-1.5">
-                    <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Cloud Command Feed</div>
+                    <div class="text-xs font-semibold text-slate-300">Live Cloud Command Feed</div>
                     <div id="cloudActivityList" class="flex flex-col gap-1.5 max-h-40 overflow-y-auto"></div>
-                </div>
-
-                <!-- 5. Clear 3-Step Worldwide Setup Guide -->
-                <div class="cloud-relay-card rounded-xl bg-black/25 border border-white/10 p-3.5 flex flex-col gap-2">
-                    <div class="text-[11px] font-bold uppercase tracking-wider text-slate-300">How Worldwide Control Works (3 Steps)</div>
-                    <ol class="text-[11px] text-slate-400 flex flex-col gap-1.5 list-decimal pl-4 leading-relaxed">
-                        <li><strong class="text-slate-200">At home:</strong> Open this app on any laptop, PC, or tablet on your TV's Wi-Fi, sign in with Google, and turn on <strong class="text-emerald-300">Home Bridge</strong>.</li>
-                        <li><strong class="text-slate-200">Anywhere on Earth:</strong> Open this app on your phone (4G/5G) or travel laptop and sign into the same Google account.</li>
-                        <li><strong class="text-slate-200">Control live:</strong> Pick <strong class="text-cyan-300">Worldwide</strong>, tap your Home Bridge, and every button on the remote controls your home TV in real time.</li>
-                    </ol>
                 </div>
             </div>
 
-            <div class="px-5 py-3 border-t border-white/10 flex items-center justify-between gap-2 shrink-0 bg-black/20">
+            <div class="ww-sheet-footer px-5 py-3 border-t border-white/10 flex items-center justify-between gap-2 shrink-0 bg-black/20">
                 <span id="cloudFooterStatus" class="text-[11px] font-mono text-slate-400 truncate">Mode: Local Wi-Fi</span>
-                <button type="button" onclick="closeCloudRelayModal()" class="px-5 h-9 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition shrink-0">Done</button>
+                <button type="button" onclick="closeCloudRelayModal()" class="ww-sheet-primary-btn px-5 min-h-[40px] rounded-xl text-xs font-extrabold transition shrink-0">Done</button>
             </div>
         </div>
     </div>
@@ -18224,12 +18897,12 @@
                             </div>
 
                             <div class="flex items-start gap-3">
-                                <span class="w-9 h-9 rounded-xl ob-surface-sub inline-flex items-center justify-center shrink-0 text-[#0A84FF]">
-                                    <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>
+                                <span class="w-9 h-9 rounded-xl ob-surface-sub inline-flex items-center justify-center shrink-0 text-emerald-500">
+                                    <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                                 </span>
                                 <div class="min-w-0">
-                                    <div class="text-sm font-semibold ob-title">Cast media &amp; studio calibration</div>
-                                    <div class="text-xs ob-muted mt-0.5">Stream photos, mirror screens, and fine-tune picture and acoustic sound profiles.</div>
+                                    <div class="text-sm font-semibold ob-title">Control your TV from anywhere in the world</div>
+                                    <div class="text-xs ob-muted mt-0.5">Pair a Home Bridge once, then control volume, apps, and power over 4G/5G from anywhere.</div>
                                 </div>
                             </div>
                         </div>
@@ -19450,6 +20123,7 @@
         } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
         import {
             getFirestore,
+            initializeFirestore,
             collection,
             doc,
             getDoc,
@@ -19682,12 +20356,22 @@
             const footer = $('cloudFooterStatus');
             const bridgePill = $('cloudBridgeLivePill');
             const toggleBridgeBtn = $('cloudToggleBridgeBtn');
+            const quickTileSub = $('quickTileAnywhereSub');
+            const quickTileLabel = $('quickTileAnywhereLabel');
+            const discoveryCta = $('featureDiscoveryAnywhereCta');
+            const mobileRelayLabel = $('mobileCloudRelayLabel');
+            const mobileRelayBtn = $('mobileCloudRelayBtn');
 
             const selectedBridge = knownBridges.find((b) => b.id === selectedBridgeId);
 
             if (relayMode === 'home_bridge' && homeBridgeActive) {
                 if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
                 if (lbl) lbl.textContent = 'Bridge Live';
+                if (mobileRelayLabel) mobileRelayLabel.textContent = 'Bridge';
+                if (mobileRelayBtn) mobileRelayBtn.setAttribute('aria-label', 'Home Bridge Relay Active — Manage Worldwide Control');
+                if (quickTileLabel) quickTileLabel.textContent = 'Bridge Live';
+                if (quickTileSub) quickTileSub.textContent = 'Relaying TV';
+                if (discoveryCta) discoveryCta.textContent = 'Manage Home Bridge';
                 if (sideMeta) sideMeta.textContent = 'Bridge';
                 if (banner) banner.classList.remove('hidden');
                 if (bannerTitle) bannerTitle.textContent = 'Home Bridge Relay Active · Listening for Worldwide Commands';
@@ -19699,11 +20383,16 @@
                 }
                 if (toggleBridgeBtn) {
                     toggleBridgeBtn.textContent = 'Stop Home Bridge';
-                    toggleBridgeBtn.className = 'h-9 px-4 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-xs font-extrabold transition shrink-0';
+                    toggleBridgeBtn.className = 'min-h-[40px] px-4 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-xs font-extrabold transition shrink-0';
                 }
             } else if (relayMode === 'global_remote' && selectedBridgeId) {
                 if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse shrink-0';
                 if (lbl) lbl.textContent = 'Global Live';
+                if (mobileRelayLabel) mobileRelayLabel.textContent = 'Global';
+                if (mobileRelayBtn) mobileRelayBtn.setAttribute('aria-label', 'Worldwide Cloud Remote Active — Manage Connection');
+                if (quickTileLabel) quickTileLabel.textContent = 'Global Live';
+                if (quickTileSub) quickTileSub.textContent = '4G/5G Active';
+                if (discoveryCta) discoveryCta.textContent = 'Manage Worldwide';
                 if (sideMeta) sideMeta.textContent = 'Global';
                 if (banner) banner.classList.remove('hidden');
                 if (bannerTitle) bannerTitle.textContent = `Worldwide Remote · ${selectedBridge ? selectedBridge.name : selectedBridgeId}`;
@@ -19714,6 +20403,11 @@
             } else {
                 if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0';
                 if (lbl) lbl.textContent = 'Anywhere';
+                if (mobileRelayLabel) mobileRelayLabel.textContent = 'Anywhere';
+                if (mobileRelayBtn) mobileRelayBtn.setAttribute('aria-label', 'Control TV From Anywhere — Set up 4G/5G Cloud Relay');
+                if (quickTileLabel) quickTileLabel.textContent = 'Anywhere';
+                if (quickTileSub) quickTileSub.textContent = '4G/5G · World';
+                if (discoveryCta) discoveryCta.textContent = 'Set Up Anywhere';
                 if (sideMeta) sideMeta.textContent = currentUser ? 'Ready' : 'Cloud';
                 if (banner) banner.classList.add('hidden');
                 if (footer) footer.textContent = relayMode === 'home_bridge' ? 'Mode: Home Bridge (Standby)' : relayMode === 'global_remote' ? 'Mode: Worldwide (Pick a bridge)' : 'Mode: Local Wi-Fi';
@@ -19723,10 +20417,45 @@
                 }
                 if (toggleBridgeBtn) {
                     toggleBridgeBtn.textContent = 'Start Home Bridge';
-                    toggleBridgeBtn.className = 'h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shrink-0';
+                    toggleBridgeBtn.className = 'min-h-[40px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shrink-0';
                 }
             }
         }
+
+        // Interactive LG ThinQ-style Live Worldwide Signal Preview is initialized synchronously above.
+
+        window.selectCloudGuideStep = function selectCloudGuideStep(stepNum) {
+            [1, 2, 3].forEach((n) => {
+                const el = $(`cloudGuideStep-${n}`);
+                if (el) el.classList.toggle('is-active', n === stepNum);
+            });
+            if (stepNum === 1) {
+                window.setCloudRelayMode('home_bridge');
+            } else if (stepNum === 2) {
+                const btn = $('cloudSignInBtn');
+                if (btn && !btn.classList.contains('hidden')) btn.focus();
+            } else if (stepNum === 3) {
+                window.setCloudRelayMode('global_remote');
+            }
+        };
+
+        const FEATURE_BAND_STORAGE_KEY = 'ssj_feature_band_collapsed';
+        function applyFeatureDiscoveryState(collapsed) {
+            const exp = $('featureDiscoveryExpandedBody');
+            const bar = $('featureDiscoveryCollapsedBar');
+            if (!exp || !bar) return;
+            exp.classList.toggle('hidden', !!collapsed);
+            bar.classList.toggle('hidden', !collapsed);
+        }
+        window.toggleFeatureDiscoveryBand = function toggleFeatureDiscoveryBand(collapse) {
+            const exp = $('featureDiscoveryExpandedBody');
+            const next = typeof collapse === 'boolean' ? collapse : !(exp && exp.classList.contains('hidden'));
+            applyFeatureDiscoveryState(next);
+            try { localStorage.setItem(FEATURE_BAND_STORAGE_KEY, next ? '1' : '0'); } catch (_) {}
+        };
+        try {
+            applyFeatureDiscoveryState(localStorage.getItem(FEATURE_BAND_STORAGE_KEY) === '1');
+        } catch (_) {}
 
         function renderCloudActivity() {
             const sec = $('cloudActivitySection');
@@ -19863,8 +20592,8 @@
                 if (!btn) return;
                 const active = relayMode === m;
                 btn.className = active
-                    ? 'cloud-relay-card p-2.5 rounded-xl border border-cyan-400/55 bg-cyan-500/15 text-left transition flex flex-col gap-1'
-                    : 'cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.06] text-left transition flex flex-col gap-1';
+                    ? 'cloud-relay-card is-mode-active p-2.5 rounded-xl border border-indigo-400/70 bg-indigo-500/20 text-left transition flex flex-col gap-1 min-h-[44px]'
+                    : 'cloud-relay-card p-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.06] text-left transition flex flex-col gap-1 min-h-[44px]';
             });
 
             const homePanel = $('cloudHomeBridgePanel');
@@ -20262,10 +20991,15 @@
         async function testConnection() {
             try {
                 await getDocFromServer(doc(db, 'test', 'connection'));
+                cloudInitError = '';
             } catch (error) {
-                if (error instanceof Error && error.message.includes('the client is offline')) {
-                    console.error('Please check your Firebase configuration.');
-                    cloudInitError = 'Firebase client is offline. Check your network connection.';
+                const msg = error instanceof Error ? error.message : String(error || '');
+                if (msg.includes('the client is offline')) {
+                    console.warn('Firestore backend temporarily unreachable (retrying via long-polling):', msg);
+                    cloudInitError = 'Cloud Relay is reconnecting in the background. Local Wi-Fi remote remains ready.';
+                } else {
+                    // Permission-denied before sign-in confirms Firestore backend is reachable
+                    cloudInitError = '';
                 }
             }
         }
@@ -20280,7 +21014,18 @@
                 }
                 const app = initializeApp(cfg);
                 auth = getAuth(app);
-                db = getFirestore(app, cfg.firestoreDatabaseId);
+                try {
+                    db = initializeFirestore(
+                        app,
+                        {
+                            experimentalAutoDetectLongPolling: true,
+                            useFetchStreams: false
+                        },
+                        cfg.firestoreDatabaseId
+                    );
+                } catch (_) {
+                    db = getFirestore(app, cfg.firestoreDatabaseId);
+                }
                 googleProvider = new GoogleAuthProvider();
                 firebaseReady = true;
 
@@ -20289,6 +21034,7 @@
                 onAuthStateChanged(auth, (user) => {
                     authReady = true;
                     currentUser = user || null;
+                    if (currentUser) cloudInitError = '';
                     if (!currentUser) {
                         cleanupListeners();
                         homeBridgeActive = false;
