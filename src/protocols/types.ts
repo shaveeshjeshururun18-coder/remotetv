@@ -86,11 +86,28 @@ export interface TvProtocolCapabilities {
   urlLaunch: boolean;
 }
 
+export type CommandExecutionStatus =
+  | 'requested'
+  | 'encoded'
+  | 'sent'
+  | 'acknowledged'
+  | 'executed'
+  | 'unsupported'
+  | 'timed_out'
+  | 'failed';
+
+export interface TvCurrentStateHint {
+  muted?: boolean;
+  playing?: boolean;
+  volume?: number;
+}
+
 export interface TvDeviceTarget {
   ip: string;
   port?: number;
   mac?: string;
   clientId?: string;
+  currentState?: TvCurrentStateHint;
 }
 
 export interface TvProtocolCredentials {
@@ -115,16 +132,20 @@ export interface EncodedProtocolFrame {
   summary: string;
   supported: boolean;
   fallbackNote?: string;
+  /** Ordered sequence of frames for multi-step commands (e.g. multi-digit channels or multi-char Roku text). */
+  frames?: EncodedProtocolFrame[];
 }
 
 export interface ProtocolSendOptions {
   liveLan?: boolean;
   timeoutMs?: number;
   credentials?: TvProtocolCredentials;
+  currentState?: TvCurrentStateHint;
 }
 
 export interface ProtocolDispatchResult {
   ok: boolean;
+  status?: CommandExecutionStatus;
   adapterId: string;
   brand: string;
   protocol: string;

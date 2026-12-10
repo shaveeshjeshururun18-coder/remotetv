@@ -16,6 +16,7 @@ import {
   SonyBraviaProtocolAdapter,
   SonyHttpRequest,
   TvCommand,
+  TvCurrentStateHint,
   TvProtocolAdapter,
   TvProtocolDescriptor,
   TvProtocolRegistry,
@@ -490,6 +491,7 @@ export interface BridgeCredentials {
 
 export interface BridgeDispatchResult {
   ok: boolean;
+  status?: ProtocolDispatchResult['status'];
   brand: TvBrand | string;
   adapterId?: string;
   protocol: string;
@@ -1094,7 +1096,7 @@ export class UniversalTvBridge {
       this.creds.set(ip, { ip, brand, pin, paired: true, pairedAt: Date.now() });
       this.activeHandshakes.delete(ip);
       const pkt = buildHisensePayload('ssjclick', { action: 'pair_pin' }, pin);
-      this.lastProtocolPreview = `MQTT :${pkt.port} ${pkt.topic} → ${pkt.payload}`;
+      this.lastProtocolPreview = `MQTT :${pkt.port} ${pkt.topic} → {"authNum":"****"}`;
       this.addPairingLog({
         level: 'success',
         category: 'pair',
@@ -1121,7 +1123,7 @@ export class UniversalTvBridge {
           category: 'pair',
           brand,
           ip,
-          message: `Vizio SmartCast rejected PIN "${pin || '(empty)'}" — expected 4 digits.`,
+          message: `Vizio SmartCast rejected invalid PIN — expected 4 digits.`,
           detail: 'Click Initiate Bridge Handshake first, then enter the 4-digit SmartCast PIN displayed on TV',
         });
         return { ok: false, status: 400, error: 'Enter the 4-digit PIN displayed on your Vizio SmartCast TV' };
@@ -1157,7 +1159,7 @@ export class UniversalTvBridge {
           category: 'pair',
           brand,
           ip,
-          message: `Invalid Remote v2 pairing PIN "${pin}".`,
+          message: `Invalid Remote v2 pairing PIN format.`,
           detail: 'Expected 4–6 hexadecimal characters (0–9, A–F) or leave blank for ADB RSA approval',
         });
         return { ok: false, status: 400, error: 'Pairing PIN must be 4–6 hex/digit characters' };
@@ -1172,7 +1174,7 @@ export class UniversalTvBridge {
       });
       this.activeHandshakes.delete(ip);
       this.lastProtocolPreview = pin
-        ? `Remote v2 TLS :6467 PIN=${pin} + ADB :${adbPort}`
+        ? `Remote v2 TLS :6467 PIN=**** + ADB :${adbPort}`
         : `ADB TCP ${ip}:${adbPort} (shell:input keyevent)`;
 
       let liveNote = '';
@@ -1236,16 +1238,18 @@ export class UniversalTvBridge {
   public async dispatchStandardCommand(
     ip: string,
     brand: string,
-    command: TvCommand
+    command: TvCommand,
+    currentState?: TvCurrentStateHint
   ): Promise<ProtocolDispatchResult> {
     const cred = this.creds.get(ip);
     const result = await this.protocolRegistry.sendCommand(
       brand,
       command,
-      { ip, port: cred?.adbPort },
+      { ip, port: cred?.adbPort, currentState },
       {
         liveLan: this.liveLanEnabled,
         timeoutMs: 1200,
+        currentState,
         credentials: cred
           ? { psk: cred.psk, pin: cred.pin, token: cred.token, adbPort: cred.adbPort }
           : undefined,
@@ -1258,12 +1262,14 @@ export class UniversalTvBridge {
   public async dispatchAction(
     ip: string,
     brand: TvBrand | string,
-    payload: ActionPayload
+    payload: ActionPayload,
+    currentState?: TvCurrentStateHint
   ): Promise<BridgeDispatchResult> {
     const command = normalizeActionToTvCommand(payload);
-    const res = await this.dispatchStandardCommand(ip, brand, command);
+    const res = await this.dispatchStandardCommand(ip, brand, command, currentState);
     return {
       ok: res.ok,
+      status: res.status,
       brand: res.brand,
       adapterId: res.adapterId,
       protocol: res.protocol,

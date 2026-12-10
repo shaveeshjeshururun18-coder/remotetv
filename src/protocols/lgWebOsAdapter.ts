@@ -70,12 +70,29 @@ export class LgWebOsProtocolAdapter implements TvProtocolAdapter {
           `SSAP ssap://audio/setVolume (${command.value ?? 20})`
         );
 
-      case 'mute':
+      case 'mute': {
+        if (command.state === 'toggle' || command.state === undefined) {
+          if (typeof target.currentState?.muted === 'boolean') {
+            const nextMuted = !target.currentState.muted;
+            return makeFrame(
+              'ssap://audio/setMute',
+              { mute: nextMuted },
+              `SSAP ssap://audio/setMute (${nextMuted ? 'mute' : 'unmute'})`
+            );
+          }
+          // Without known mute state, use hardware MUTE pointer button so it toggles rather than forcing mute=true
+          return makeFrame(
+            'ssap://com.webos.service.networkinput/button',
+            { type: 'button', name: 'MUTE' },
+            `SSAP WS :${port} → MUTE (toggle)`
+          );
+        }
         return makeFrame(
           'ssap://audio/setMute',
-          { mute: command.state === 'toggle' ? true : Boolean(command.state ?? true) },
-          `SSAP ssap://audio/setMute (${String(command.state ?? 'toggle')})`
+          { mute: Boolean(command.state) },
+          `SSAP ssap://audio/setMute (${command.state ? 'mute' : 'unmute'})`
         );
+      }
 
       case 'power':
         if (command.state === 'on' || command.state === 'wol') {
@@ -93,10 +110,24 @@ export class LgWebOsProtocolAdapter implements TvProtocolAdapter {
         );
 
       case 'media': {
-        const uriMap: Record<typeof command.op, string> = {
+        if (command.op === 'play_pause') {
+          if (typeof target.currentState?.playing === 'boolean') {
+            const uri = target.currentState.playing ? 'ssap://media.controls/pause' : 'ssap://media.controls/play';
+            return makeFrame(uri, {}, `SSAP ${uri}`);
+          }
+          return {
+            ...makeFrame(
+              'ssap://com.webos.service.networkinput/button',
+              { type: 'button', name: 'PLAY' },
+              `SSAP WS :${port} → PLAY (playback state unknown)`
+            ),
+            fallbackNote:
+              'LG webOS SSAP separates play and pause URIs; provide currentState.playing for deterministic play/pause toggling.',
+          };
+        }
+        const uriMap: Record<Exclude<typeof command.op, 'play_pause'>, string> = {
           play: 'ssap://media.controls/play',
           pause: 'ssap://media.controls/pause',
-          play_pause: 'ssap://media.controls/play',
           stop: 'ssap://media.controls/stop',
           rewind: 'ssap://media.controls/rewind',
           fast_forward: 'ssap://media.controls/fastForward',
@@ -147,11 +178,19 @@ export class LgWebOsProtocolAdapter implements TvProtocolAdapter {
 
       case 'open_url': {
         const safeUrl = sanitizeTvUrl(command.url) || '';
-        return makeFrame(
+        const frame = makeFrame(
           'ssap://system.launcher/open',
           { target: safeUrl },
           `SSAP ssap://system.launcher/open (${safeUrl || 'invalid'})`
         );
+        if (!safeUrl) {
+          return {
+            ...frame,
+            supported: false,
+            fallbackNote: 'A valid http:// or https:// URL is required for ssap://system.launcher/open.',
+          };
+        }
+        return frame;
       }
 
       case 'picture':
@@ -220,9 +259,13 @@ export class LgWebOsProtocolAdapter implements TvProtocolAdapter {
     target: TvDeviceTarget,
     options?: ProtocolSendOptions
   ): Promise<ProtocolDispatchResult> {
-    const frame = this.encode(command, target, options?.credentials);
+    const mergedTarget: TvDeviceTarget = options?.currentState
+      ? { ...target, currentState: { ...target.currentState, ...options.currentState } }
+      : target;
+    const frame = this.encode(command, mergedTarget, options?.credentials);
     return {
-      ok: true,
+      ok: frame.supported,
+      status: frame.supported ? 'encoded' : 'unsupported',
       adapterId: this.id,
       brand: 'lg',
       protocol: this.protocol,
@@ -231,6 +274,7 @@ export class LgWebOsProtocolAdapter implements TvProtocolAdapter {
       frame,
       liveAttempted: false,
       liveDelivered: false,
+      liveError: frame.supported ? undefined : frame.fallbackNote || 'Unsupported command on LG webOS.',
     };
   }
 }

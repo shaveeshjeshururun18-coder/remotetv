@@ -49,6 +49,16 @@ import {
   inferKeyboardFieldHints,
   parseUniversalTvImeEvent,
 } from './src/tvKeyboardSync.ts';
+import {
+  SessionTokenManager,
+  SlidingWindowRateLimiter,
+  extractBearerToken,
+  isSameOriginBootstrapRequest,
+  parseAllowedOriginsEnv,
+  redactSensitiveData,
+  resolveAllowedOrigin,
+  resolveBindHost,
+} from './src/serverSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,18 +86,160 @@ const mdnsDiscovery = new MdnsAutoDiscoveryService();
 mdnsDiscovery.start();
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
 
-// CORS headers supporting Smart TV Range streaming & resumable chunked uploads
+const allowedOrigins = parseAllowedOriginsEnv();
+const tokenManager = new SessionTokenManager();
+const apiRateLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 300 });
+const sensitiveRateLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 45 });
+
+function getClientIp(req: express.Request): string {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+// Baseline security headers & strict origin allowlist (never wildcard CORS on /api/*)
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, X-Upload-Id, X-Chunk-Index');
-  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), usb=()');
+
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (origin) {
+    const allowedOrigin = resolveAllowedOrigin({
+      origin,
+      host: req.headers.host,
+      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      extraAllowedOrigins: allowedOrigins,
+    });
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, Range, X-RemoteTV-Token, X-RemoteTV-Bootstrap, X-Upload-Id, X-Chunk-Index'
+      );
+      res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length');
+    } else if (req.path.startsWith('/api/')) {
+      if (req.method === 'OPTIONS') {
+        res.status(403).json({ ok: false, error: 'CORS origin not allowed.' });
+        return;
+      }
+    }
+  }
+
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
   }
+  next();
+});
+
+// Same-origin session bootstrap endpoint for the served web UI & Android WebViewAssetLoader
+app.get('/api/auth/session', (req, res) => {
+  const ip = getClientIp(req);
+  const rl = sensitiveRateLimiter.check(`auth:${ip}`);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    res.status(429).json({ ok: false, error: 'Too many session requests. Please retry shortly.' });
+    return;
+  }
+
+  const guard = isSameOriginBootstrapRequest(
+    {
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      referer: typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
+      host: req.headers.host,
+      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      secFetchSite: typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined,
+      bootstrapHeader: typeof req.headers['x-remotetv-bootstrap'] === 'string' ? req.headers['x-remotetv-bootstrap'] : undefined,
+    },
+    allowedOrigins
+  );
+  if (!guard.ok) {
+    res.status(403).json({ ok: false, error: guard.reason });
+    return;
+  }
+
+  const issued = tokenManager.issueSession();
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.json({
+    ok: true,
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+  });
+});
+
+// Mandatory authentication, rate limiting, and secret redaction for all /api/* routes
+const PUBLIC_API_PREFIXES = ['/api/icon/', '/api/mirror/stream/', '/api/mirror/snapshot/'];
+const SENSITIVE_API_PREFIXES = ['/api/bridge/pair', '/api/bridge/handshake', '/api/media/upload', '/api/android-v2/pair'];
+
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cache-Control', 'no-store');
+
+  const fullPath = `/api${req.path}`;
+  if (PUBLIC_API_PREFIXES.some((prefix) => fullPath.startsWith(prefix))) {
+    next();
+    return;
+  }
+
+  // Reject disallowed cross-origin API requests explicitly
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (origin) {
+    const allowedOrigin = resolveAllowedOrigin({
+      origin,
+      host: req.headers.host,
+      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      extraAllowedOrigins: allowedOrigins,
+    });
+    if (!allowedOrigin) {
+      res.status(403).json({ ok: false, error: 'Cross-origin API access denied.' });
+      return;
+    }
+  }
+
+  const ip = getClientIp(req);
+  const isSensitive = SENSITIVE_API_PREFIXES.some((prefix) => fullPath.startsWith(prefix));
+  const rateCheck = isSensitive ? sensitiveRateLimiter.check(`sens:${ip}`) : apiRateLimiter.check(`api:${ip}`);
+  if (!rateCheck.allowed) {
+    res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+    res.status(429).json({ ok: false, error: 'Rate limit exceeded. Please slow down.' });
+    return;
+  }
+
+  const token = extractBearerToken({
+    authorization: typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+    'x-remotetv-token': typeof req.headers['x-remotetv-token'] === 'string' ? req.headers['x-remotetv-token'] : undefined,
+  });
+
+  if (!tokenManager.verifyToken(token)) {
+    res.setHeader('WWW-Authenticate', 'Bearer realm="RemoteTV"');
+    res.status(401).json({
+      ok: false,
+      error: 'Authentication required. Provide a valid Bearer token or refresh the RemoteTV session.',
+    });
+    return;
+  }
+
+  // Redact any accidental credential echoes from JSON API responses
+  // (preserve ephemeral mirror stream token on /api/mirror/start while still redacting nested pairing secrets)
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (fullPath === '/api/mirror/start' && body && typeof body === 'object' && !Array.isArray(body)) {
+      const record = body as Record<string, unknown>;
+      const safe = redactSensitiveData(record);
+      if (typeof record.token === 'string') {
+        safe.token = record.token;
+      }
+      return origJson(safe);
+    }
+    return origJson(redactSensitiveData(body));
+  }) as typeof res.json;
+
   next();
 });
 
@@ -526,18 +678,29 @@ app.post('/api/protocols/encode', (req, res) => {
 
 app.post('/api/protocols/dispatch', async (req, res) => {
   const body = req.body || {};
-  const snap = tv.snapshot();
-  const brand = typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : snap.brand;
-  const ip = typeof body.ip === 'string' && body.ip.trim() ? body.ip.trim() : snap.host;
+  const beforeSnap = tv.snapshot();
+  const brand = typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : beforeSnap.brand;
+  const ip = typeof body.ip === 'string' && body.ip.trim() ? body.ip.trim() : beforeSnap.host;
   const rawCommand = body.command && typeof body.command === 'object' ? body.command : body;
   const command = normalizeActionToTvCommand(rawCommand);
   const actionPayload = tvCommandToActionPayload(command);
 
-  const stateRes = tv.applyAction(actionPayload);
-  const dispatch = await bridge.dispatchStandardCommand(ip, brand, command);
-  const status = dispatch.ok ? 200 : 400;
+  const beforePlaying =
+    beforeSnap.last_key === 'PLAY'
+      ? true
+      : beforeSnap.last_key === 'PAUSE' || beforeSnap.last_key === 'STOP'
+        ? false
+        : undefined;
+  const dispatch = await bridge.dispatchStandardCommand(ip, brand, command, {
+    muted: beforeSnap.muted,
+    playing: beforePlaying,
+    volume: beforeSnap.volume,
+  });
+  const stateRes = dispatch.ok ? tv.applyAction(actionPayload) : { ok: false, error: dispatch.liveError || 'Unsupported command' };
+  const status = dispatch.ok ? 200 : dispatch.status === 'unsupported' ? 422 : 400;
   res.status(status).json({
     ok: dispatch.ok,
+    status: dispatch.status,
     brand: dispatch.brand,
     ip,
     command,
@@ -550,11 +713,22 @@ app.post('/api/protocols/dispatch', async (req, res) => {
 
 app.post('/api/action', async (req, res) => {
   const payload = req.body || {};
+  const beforeSnap = tv.snapshot();
+  const beforePlaying =
+    beforeSnap.last_key === 'PLAY'
+      ? true
+      : beforeSnap.last_key === 'PAUSE' || beforeSnap.last_key === 'STOP'
+        ? false
+        : undefined;
   const result = tv.applyAction(payload);
   const status = result.status || (result.ok ? 200 : 400);
   const snap = tv.snapshot();
   const bridgeRes = result.ok
-    ? await bridge.dispatchAction(snap.host, snap.brand, payload)
+    ? await bridge.dispatchAction(snap.host, snap.brand, payload, {
+        muted: beforeSnap.muted,
+        playing: beforePlaying,
+        volume: beforeSnap.volume,
+      })
     : undefined;
   res.status(status).json({
     ...result,
@@ -670,7 +844,7 @@ app.get('/LG-TV-Remote.apk', (_req, res) => {
 // RESUMABLE CHUNKED MEDIA UPLOAD & DIRECT SMART TV CASTING API
 // ============================================================================
 app.get('/api/media/list', (_req, res) => {
-  res.json({ ok: true, items: mediaStore.listMedia() });
+  res.json({ ok: true, items: mediaStore.listMedia(), quota: mediaStore.getQuotaStatus() });
 });
 
 app.post('/api/media/upload/init', (req, res) => {
@@ -1431,8 +1605,11 @@ app.post('/api/voice/command', async (req, res) => {
   res.json({ ok: false, transcript, intent, summary: intent.summary, state: tv.snapshot() });
 });
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`SSJ Click LG TV Remote server running on http://0.0.0.0:${PORT}`);
+const bind = resolveBindHost();
+const server = app.listen(PORT, bind.host, () => {
+  console.log(
+    `SSJ Click RemoteTV server listening on http://${bind.host}:${PORT} (${bind.reason}; auth=required, install-id=${tokenManager.getInstallTokenFingerprint()})`
+  );
 });
 // Prevent Node.js from dropping long Smart TV video/music streams or slow Wi-Fi uploads
 server.keepAliveTimeout = 65_000;

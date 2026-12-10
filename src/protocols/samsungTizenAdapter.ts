@@ -111,20 +111,72 @@ export class SamsungTizenProtocolAdapter implements TvProtocolAdapter {
 
     switch (command.type) {
       case 'volume':
+        if (command.op === 'set') {
+          return {
+            adapterId: this.id,
+            brand: 'samsung',
+            protocol: this.protocol,
+            transport: this.transport,
+            endpoint,
+            port,
+            body: { unsupported: 'volume_set', requestedVolume: command.value ?? null },
+            summary: `WSS ${target.ip}:${port} → volume:set unsupported on Tizen remote key channel`,
+            supported: false,
+            fallbackNote:
+              'Samsung Tizen WebSocket remote (ms.remote.control) does not support direct absolute volume set; use volume up/down steps or UPnP/SmartThings.',
+          };
+        }
         return keyFrame(command.op === 'down' ? 'KEY_VOLDOWN' : 'KEY_VOLUP');
       case 'mute':
         return keyFrame('KEY_MUTE');
       case 'power':
         return keyFrame('KEY_POWER');
-      case 'channel':
+      case 'channel': {
         if (command.op === 'down') return keyFrame('KEY_CHDOWN');
         if (command.op === 'up') return keyFrame('KEY_CHUP');
-        return keyFrame(`KEY_${String(command.number || '0').replace(/[^0-9]/g, '').slice(0, 1) || '0'}`);
+        const digits = String(command.number ?? '').replace(/[^0-9]/g, '');
+        if (!digits) {
+          return {
+            adapterId: this.id,
+            brand: 'samsung',
+            protocol: this.protocol,
+            transport: this.transport,
+            endpoint,
+            port,
+            body: { unsupported: 'channel_dial', reason: 'no_digits' },
+            summary: `WSS ${target.ip}:${port} → channel:dial requires at least one digit`,
+            supported: false,
+            fallbackNote: 'Channel dial requires one or more numeric digits (0–9).',
+          };
+        }
+        const keySeq = [...digits.split('').map((d) => `KEY_${d}`), 'KEY_ENTER'];
+        const seqFrames = keySeq.map((k) => keyFrame(k));
+        const first = seqFrames[0];
+        return {
+          ...first,
+          body: {
+            ...(first.body as Record<string, unknown>),
+            sequence: keySeq,
+          },
+          frames: seqFrames,
+          summary: `WSS ${target.ip}:${port} → ${keySeq.join(', ')}`,
+          supported: true,
+        };
+      }
       case 'media': {
-        const map: Record<typeof command.op, string> = {
+        if (command.op === 'play_pause') {
+          if (typeof target.currentState?.playing === 'boolean') {
+            return keyFrame(target.currentState.playing ? 'KEY_PAUSE' : 'KEY_PLAY');
+          }
+          return {
+            ...keyFrame('KEY_PLAY'),
+            fallbackNote:
+              'Samsung Tizen separates KEY_PLAY and KEY_PAUSE; provide currentState.playing for deterministic toggle.',
+          };
+        }
+        const map: Record<Exclude<typeof command.op, 'play_pause'>, string> = {
           play: 'KEY_PLAY',
           pause: 'KEY_PAUSE',
-          play_pause: 'KEY_PLAY',
           stop: 'KEY_STOP',
           rewind: 'KEY_REWIND',
           fast_forward: 'KEY_FF',
@@ -187,6 +239,7 @@ export class SamsungTizenProtocolAdapter implements TvProtocolAdapter {
           },
           summary: `WSS ${target.ip}:${port} → org.tizen.browser (${safeUrl || 'invalid'})`,
           supported: Boolean(safeUrl),
+          fallbackNote: safeUrl ? undefined : 'A valid http:// or https:// URL is required.',
         };
       }
       case 'text':
@@ -224,9 +277,13 @@ export class SamsungTizenProtocolAdapter implements TvProtocolAdapter {
     target: TvDeviceTarget,
     options?: ProtocolSendOptions
   ): Promise<ProtocolDispatchResult> {
-    const frame = this.encode(command, target, options?.credentials);
+    const mergedTarget: TvDeviceTarget = options?.currentState
+      ? { ...target, currentState: { ...target.currentState, ...options.currentState } }
+      : target;
+    const frame = this.encode(command, mergedTarget, options?.credentials);
     return {
-      ok: true,
+      ok: frame.supported,
+      status: frame.supported ? 'encoded' : 'unsupported',
       adapterId: this.id,
       brand: 'samsung',
       protocol: this.protocol,
@@ -235,6 +292,7 @@ export class SamsungTizenProtocolAdapter implements TvProtocolAdapter {
       frame,
       liveAttempted: false,
       liveDelivered: false,
+      liveError: frame.supported ? undefined : frame.fallbackNote || 'Unsupported command on Samsung Tizen.',
     };
   }
 }

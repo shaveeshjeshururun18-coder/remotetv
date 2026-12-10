@@ -31,12 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.webkit.WebViewAssetLoader
 import com.example.lgtvremote.discovery.AndroidLgWebOsDiscoveryEngine
 import com.example.lgtvremote.discovery.DiscoveredLgTv
 import com.example.lgtvremote.discovery.TvDiscoveryRoute
 import com.example.lgtvremote.discovery.TvDiscoveryViewModel
 import com.example.lgtvremote.ir.IrBlasterController
 import com.example.lgtvremote.mirror.ScreenMirrorService
+import com.example.lgtvremote.security.LocalTvTlsHelper
 import com.example.lgtvremote.theme.LGTVRemoteTheme
 import com.example.lgtvremote.widget.TvWidgetDispatcher
 import org.json.JSONObject
@@ -178,21 +180,29 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         irBlaster = IrBlasterController(applicationContext)
 
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain(LocalTvTlsHelper.WEBVIEW_APP_HOST)
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#08090d"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                databaseEnabled = true
-                allowFileAccess = true
-                allowContentAccess = true
-                allowFileAccessFromFileURLs = true
-                allowUniversalAccessFromFileURLs = true
+                databaseEnabled = false
+                allowFileAccess = false
+                allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
+                javaScriptCanOpenWindowsAutomatically = false
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 cacheMode = WebSettings.LOAD_DEFAULT
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
             }
 
@@ -215,8 +225,32 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             )
 
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    if (LocalTvTlsHelper.isAllowedWebViewUrl(uri.scheme, uri.host)) {
+                        return assetLoader.shouldInterceptRequest(uri)
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    return false
+                    val uri = request?.url ?: return true
+                    // Only allow navigation within the fixed local WebViewAssetLoader origin
+                    if (LocalTvTlsHelper.isAllowedWebViewUrl(uri.scheme, uri.host)) {
+                        return false
+                    }
+                    // Open external http/https links safely in the system browser so third-party pages
+                    // can never load inside this WebView or access the native Android JavaScript bridge.
+                    val scheme = uri.scheme?.lowercase(Locale.US)
+                    if (scheme == "https" || scheme == "http") {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (_: Exception) {}
+                    }
+                    return true
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -243,8 +277,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         setContentView(rootContainer)
 
-        webView.loadUrl("file:///android_asset/remote.html")
+        webView.loadUrl(LocalTvTlsHelper.WEBVIEW_ENTRY_URL)
         ScreenMirrorService.addStateListener(screenMirrorStatusListener)
+        tvClient.onTlsCertificateApprovalRequired = { tvIp, fingerprint ->
+            showTlsCertificateApprovalDialog(tvIp, fingerprint)
+        }
         tvClient.onImeStateChanged = { imeJson ->
             if (::webView.isInitialized) {
                 val payload = imeJson.toString()
@@ -366,6 +403,28 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    private var activeTlsDialog: AlertDialog? = null
+
+    private fun showTlsCertificateApprovalDialog(tvIp: String, fingerprint: String) {
+        if (isFinishing || isDestroyed) return
+        if (activeTlsDialog?.isShowing == true) return
+        activeTlsDialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Verify Local TV Certificate")
+            .setMessage(
+                "LG TV at $tvIp presented a self-signed TLS certificate on port 3001.\n\n" +
+                    "SHA-256 fingerprint:\n$fingerprint\n\n" +
+                    "Trust and pin this certificate for $tvIp?"
+            )
+            .setPositiveButton("Trust & Pin TV") { _, _ ->
+                tvClient.approveTvCertificatePin(tvIp, fingerprint)
+                Toast.makeText(this, "Pinned certificate for $tvIp", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { activeTlsDialog = null }
+            .create()
+        activeTlsDialog?.show()
     }
 
     private fun showSettingsDialog() {

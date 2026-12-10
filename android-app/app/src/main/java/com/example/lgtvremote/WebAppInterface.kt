@@ -123,7 +123,7 @@ class WebAppInterface(
             put("mac", tv.mac)
             put("pc_url", tv.pcServerUrl)
             put("mode", tv.connMode)
-            put("client_key", tv.clientKey)
+            put("has_client_key", tv.clientKey.isNotBlank())
             put("connected", tv.isConnected && tv.isRegistered)
             put("status_text", tv.connectionStatusText)
         }
@@ -339,9 +339,7 @@ class WebAppInterface(
                 }
                 "play" -> tv.play()
                 "pause" -> tv.pause()
-                "play_pause" -> {
-                    tv.play()
-                }
+                "play_pause" -> tv.togglePlayPause()
                 "stop" -> tv.stop()
                 "rewind" -> tv.rewind()
                 "fast_forward" -> tv.fastForward()

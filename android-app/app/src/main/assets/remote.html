@@ -17,6 +17,84 @@
                 document.documentElement.classList.add('dark');
             }
         } catch (_) {}
+
+        // In-memory bearer session manager for authenticated /api/* calls (never persisted to Web Storage)
+        (function () {
+            if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+            const nativeFetch = window.fetch.bind(window);
+            let sessionToken = '';
+            let sessionExpiresAt = 0;
+            let pendingBootstrap = null;
+
+            function isProtectedApiUrl(input) {
+                try {
+                    const raw = typeof input === 'string' ? input : (input && input.url) || '';
+                    if (!raw) return false;
+                    const parsed = new URL(raw, window.location.origin);
+                    if (parsed.origin !== window.location.origin) return false;
+                    if (!parsed.pathname.startsWith('/api/')) return false;
+                    if (parsed.pathname === '/api/auth/session') return false;
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            }
+
+            async function ensureSessionToken(forceRefresh) {
+                const now = Date.now();
+                if (!forceRefresh && sessionToken && now < sessionExpiresAt - 15000) {
+                    return sessionToken;
+                }
+                if (pendingBootstrap) return pendingBootstrap;
+                pendingBootstrap = nativeFetch('/api/auth/session', {
+                    method: 'GET',
+                    headers: { 'X-RemoteTV-Bootstrap': '1' },
+                    cache: 'no-store'
+                })
+                    .then((res) => (res.ok ? res.json() : null))
+                    .then((data) => {
+                        if (data && data.ok && typeof data.token === 'string') {
+                            sessionToken = data.token;
+                            sessionExpiresAt = Number(data.expiresAt || (Date.now() + 3600000));
+                            return sessionToken;
+                        }
+                        return '';
+                    })
+                    .catch(() => '')
+                    .finally(() => {
+                        pendingBootstrap = null;
+                    });
+                return pendingBootstrap;
+            }
+
+            window.fetch = async function (input, init) {
+                if (!isProtectedApiUrl(input)) {
+                    return nativeFetch(input, init);
+                }
+                const tok = await ensureSessionToken(false);
+                const buildInit = (bearer) => {
+                    const nextInit = Object.assign({}, init || {});
+                    const hdrs = new Headers(
+                        (init && init.headers) ||
+                        (typeof input !== 'string' && input && input.headers ? input.headers : undefined)
+                    );
+                    if (bearer && !hdrs.has('Authorization')) {
+                        hdrs.set('Authorization', 'Bearer ' + bearer);
+                    }
+                    nextInit.headers = hdrs;
+                    return nextInit;
+                };
+
+                let response = await nativeFetch(input, buildInit(tok));
+                if (response.status === 401) {
+                    const refreshed = await ensureSessionToken(true);
+                    if (refreshed) {
+                        response = await nativeFetch(input, buildInit(refreshed));
+                    }
+                }
+                return response;
+            };
+        })();
     </script>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15105,14 +15183,17 @@
                                 active_challenge: selMatch.active_challenge,
                                 requires_encrypted_handshake: selMatch.requires_encrypted_handshake
                             } : null,
-                            `SCAN ${protocols.join("+").toUpperCase()} → ${data.devices.length} Smart TVs discovered (${data.duration_ms}ms)`,
+                            data.mode === "live_udp"
+                                ? `SCAN ${protocols.join("+").toUpperCase()} → ${data.devices.length} physical LAN TV(s) discovered (${data.duration_ms}ms)`
+                                : `SCAN ${protocols.join("+").toUpperCase()} → 0 physical LAN TVs responded; showing ${data.devices.length} simulated preview profile(s) (${data.duration_ms}ms)`,
                             data.inventory.summary,
                             Boolean(selMatch)
                         );
                     }
                     if (statusBar) {
-                        const modeTag = data.mode === "live_udp" ? "Live LAN UDP" : "Simulated LAN Preview";
-                        statusBar.textContent = `Detected ${data.devices.length} TVs in ${data.duration_ms}ms · ${modeTag}`;
+                        statusBar.textContent = data.mode === "live_udp"
+                            ? `Live LAN UDP: ${data.devices.length} physical TV(s) discovered in ${data.duration_ms}ms`
+                            : `Simulated preview (0 physical LAN TVs responded · ${data.devices.length} demo profile(s) shown)`;
                     }
                     if (typeof window.scanAllTvs === "function") window.scanAllTvs(true);
                 } else if (statusBar) {
@@ -18569,9 +18650,19 @@
             }
         }
 
-        window.refreshTvSnapshot = function () {
+        let _lastSnapshotBlobUrl = '';
+        window.refreshTvSnapshot = async function () {
             const img = document.getElementById('tvSnapshotPreviewImg');
-            if (img) img.src = `/api/tv/snapshot.svg?t=${Date.now()}`;
+            if (!img) return;
+            try {
+                const res = await fetch(`/api/tv/snapshot.svg?t=${Date.now()}`);
+                if (!res.ok) return;
+                const blob = await res.blob();
+                const nextUrl = URL.createObjectURL(blob);
+                if (_lastSnapshotBlobUrl) URL.revokeObjectURL(_lastSnapshotBlobUrl);
+                _lastSnapshotBlobUrl = nextUrl;
+                img.src = nextUrl;
+            } catch (_) {}
         };
 
         window.loadTvProStudioData = async function () {
@@ -19862,6 +19953,7 @@
             if (statusEl) statusEl.textContent = 'Scanning local Wi-Fi...';
             try {
                 let devices = [];
+                let scanMode = 'simulated_preview';
                 try {
                     const res = await fetch('/api/mdns/discover', {
                         method: 'POST',
@@ -19871,6 +19963,7 @@
                     if (res.ok) {
                         const data = await res.json();
                         devices = Array.isArray(data.devices) ? data.devices : [];
+                        scanMode = data.mode === 'live_udp' ? 'live_udp' : 'simulated_preview';
                     }
                 } catch (_) {}
 
@@ -19879,6 +19972,7 @@
                     if (res2.ok) {
                         const data2 = await res2.json();
                         devices = Array.isArray(data2.tvs) ? data2.tvs : [];
+                        scanMode = 'simulated_preview';
                     }
                 }
 
@@ -19898,9 +19992,13 @@
                     state.troubleshootOpen = true;
                 }
                 if (statusEl) {
-                    statusEl.textContent = devices.length
-                        ? `${devices.length} Smart TV${devices.length === 1 ? '' : 's'} found`
-                        : 'No TVs detected';
+                    if (!devices.length) {
+                        statusEl.textContent = 'No physical TVs detected';
+                    } else if (scanMode === 'live_udp') {
+                        statusEl.textContent = `${devices.length} physical Smart TV${devices.length === 1 ? '' : 's'} discovered on LAN`;
+                    } else {
+                        statusEl.textContent = `Simulated preview · ${devices.length} demo profile${devices.length === 1 ? '' : 's'} (0 physical LAN TVs responded)`;
+                    }
                 }
             } catch (_) {
                 state.troubleshootOpen = true;

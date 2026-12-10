@@ -6,6 +6,7 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.lgtvremote.security.LocalTvTlsHelper
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -16,12 +17,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.MulticastSocket
-import java.security.cert.X509Certificate
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class LGTVClient(private val context: Context) {
     private val tag = "LGTVClient"
@@ -33,7 +29,10 @@ class LGTVClient(private val context: Context) {
     var pcServerUrl: String = prefs.getString("pc_url", "http://192.168.1.9:8088") ?: "http://192.168.1.9:8088"
     var connMode: String = prefs.getString("conn_mode", "direct") ?: "direct" // "direct" or "pc"
 
-    private val okHttpClient = createUnsafeOkHttpClient()
+    // Standard platform-verified TLS client for PC server HTTP(S) and general network calls
+    private val standardOkHttpClient: OkHttpClient = LocalTvTlsHelper.createStandardOkHttpClient()
+    // Narrowly scoped RFC1918 LAN TV WebSocket client using user-approved SHA-256 cert pins for wss://:3001
+    @Volatile private var tvOkHttpClient: OkHttpClient = buildTvOkHttpClient(host)
 
     private var webSocket: WebSocket? = null
     private var pointerSocket: WebSocket? = null
@@ -45,6 +44,7 @@ class LGTVClient(private val context: Context) {
     @Volatile var connectionStatusText: String = "Connecting..."
     @Volatile var currentVolume: Int = 20
     @Volatile var isMuted: Boolean = false
+    @Volatile var isPlaying: Boolean = false
     @Volatile var currentAppId: String = ""
     @Volatile var currentAppTitle: String = ""
     @Volatile var tvModel: String = "LG webOS TV"
@@ -52,6 +52,7 @@ class LGTVClient(private val context: Context) {
     @Volatile var imeContentType: String = "text"
     @Volatile var imeSessionId: Int = 0
     @Volatile var onImeStateChanged: ((JSONObject) -> Unit)? = null
+    @Volatile var onTlsCertificateApprovalRequired: ((host: String, fingerprint: String) -> Unit)? = null
 
     val apps = mutableListOf<JSONObject>()
     val sources = mutableListOf<JSONObject>()
@@ -63,32 +64,26 @@ class LGTVClient(private val context: Context) {
         connect()
     }
 
-    private fun createUnsafeOkHttpClient(): OkHttpClient {
-        try {
-            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-
-            val sslContext = SSLContext.getInstance("TLS").apply {
-                init(null, trustAllCerts, java.security.SecureRandom())
+    private fun buildTvOkHttpClient(targetHost: String): OkHttpClient {
+        return LocalTvTlsHelper.createPinnedLanTvOkHttpClient(
+            expectedTvHost = targetHost,
+            pinnedFingerprintProvider = { ip -> prefs.getString("tv_cert_pin_$ip", null) },
+            onUnknownCertificate = { ip, fingerprint ->
+                mainHandler.post {
+                    onTlsCertificateApprovalRequired?.invoke(ip, fingerprint)
+                }
             }
+        )
+    }
 
-            return OkHttpClient.Builder()
-                .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .pingInterval(15, TimeUnit.SECONDS)
-                .build()
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to create unsafe OkHttpClient", e)
-            return OkHttpClient.Builder()
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .pingInterval(15, TimeUnit.SECONDS)
-                .build()
-        }
+    fun approveTvCertificatePin(targetHost: String, fingerprint: String) {
+        val cleanHost = targetHost.trim()
+        val cleanFp = fingerprint.trim().uppercase()
+        if (cleanHost.isEmpty() || cleanFp.isEmpty()) return
+        prefs.edit().putString("tv_cert_pin_$cleanHost", cleanFp).apply()
+        tvOkHttpClient = buildTvOkHttpClient(host)
+        disconnect()
+        connect()
     }
 
     fun updateSettings(newHost: String, newMac: String, newPcUrl: String, newMode: String = "direct") {
@@ -96,6 +91,7 @@ class LGTVClient(private val context: Context) {
         mac = newMac.trim()
         pcServerUrl = newPcUrl.trim()
         connMode = newMode.trim()
+        tvOkHttpClient = buildTvOkHttpClient(host)
         // Load per-TV pairing key (blank for brand-new TVs so pairing prompt triggers cleanly)
         clientKey = prefs.getString("tv_key_$host", "") ?: ""
         prefs.edit()
@@ -142,7 +138,7 @@ class LGTVClient(private val context: Context) {
         try {
             val request = Request.Builder().url(wsUrl).build()
 
-            webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            webSocket = tvOkHttpClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
                     Log.d(tag, "WebSocket opened to $host:$activePort")
                     isConnected = true
@@ -247,7 +243,7 @@ class LGTVClient(private val context: Context) {
                 put("payload", payload)
             }
 
-            Log.d(tag, "Sending registration with key=${clientKey.take(8)}...")
+            Log.d(tag, "Sending registration (pairedKeyPresent=${clientKey.isNotBlank()})")
             ws.send(reg.toString())
         } catch (e: Exception) {
             Log.e(tag, "sendRegistration error", e)
@@ -386,7 +382,7 @@ class LGTVClient(private val context: Context) {
         try {
             Log.d(tag, "Connecting pointer socket: $socketPath")
             val pReq = Request.Builder().url(socketPath).build()
-            pointerSocket = okHttpClient.newWebSocket(pReq, object : WebSocketListener() {
+            pointerSocket = tvOkHttpClient.newWebSocket(pReq, object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
                     Log.d(tag, "Pointer socket connected!")
                 }
@@ -518,14 +514,21 @@ class LGTVClient(private val context: Context) {
     }
 
     fun play() {
+        isPlaying = true
         sendRequest("media.controls/play", JSONObject())
     }
 
     fun pause() {
+        isPlaying = false
         sendRequest("media.controls/pause", JSONObject())
     }
 
+    fun togglePlayPause() {
+        if (isPlaying) pause() else play()
+    }
+
     fun stop() {
+        isPlaying = false
         sendRequest("media.controls/stop", JSONObject())
     }
 
@@ -809,7 +812,7 @@ class LGTVClient(private val context: Context) {
             val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
             val body = bodyJson.toRequestBody(mediaType)
             val req = Request.Builder().url(url).post(body).build()
-            val resp = okHttpClient.newCall(req).execute()
+            val resp = standardOkHttpClient.newCall(req).execute()
             resp.body?.string() ?: JSONObject().put("ok", true).toString()
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.localizedMessage ?: "PC server offline").toString()
@@ -820,7 +823,7 @@ class LGTVClient(private val context: Context) {
         return try {
             val url = if (pcServerUrl.endsWith("/")) "${pcServerUrl}api/$endpoint" else "$pcServerUrl/api/$endpoint"
             val req = Request.Builder().url(url).get().build()
-            val resp = okHttpClient.newCall(req).execute()
+            val resp = standardOkHttpClient.newCall(req).execute()
             resp.body?.string() ?: "{}"
         } catch (e: Exception) {
             "{}"

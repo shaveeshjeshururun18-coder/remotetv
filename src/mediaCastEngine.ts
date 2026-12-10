@@ -29,9 +29,13 @@ export const ALLOWED_MEDIA_MIME: Record<string, { mime: string; kind: MediaKind 
   '.avif': { mime: 'image/avif', kind: 'image' },
 };
 
-export const MAX_UPLOAD_BYTES = Number.MAX_SAFE_INTEGER; // Limitless total file size (bounded only by host disk space)
+export const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB default per-file cap
+export const MAX_UPLOAD_BYTES = DEFAULT_MAX_UPLOAD_BYTES;
+export const DEFAULT_LIBRARY_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GiB total disk quota across library + active uploads
+export const DEFAULT_MAX_CONCURRENT_SESSIONS = 3; // Max simultaneous resumable upload sessions
+export const DEFAULT_SESSION_TTL_MS = 15 * 60 * 1000; // Expire abandoned chunk sessions after 15 minutes
 export const DEFAULT_CHUNK_BYTES = 512 * 1024; // 512 KiB default for fast Wi-Fi resume
-export const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB per-chunk cap keeps server RAM flat for multi-GB movies
+export const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB per-chunk cap keeps server RAM flat
 export const TV_STREAM_MAX_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MiB window prevents Smart TV buffer overflow
 
 export function pickAdaptiveChunkSize(totalSize: number): number {
@@ -213,16 +217,64 @@ export interface MediaLibraryItem {
   rawUrl: string;
 }
 
+export interface ResumableMediaStoreOptions {
+  maxUploadBytes?: number;
+  maxLibraryQuotaBytes?: number;
+  maxConcurrentSessions?: number;
+  sessionTtlMs?: number;
+  now?: () => number;
+}
+
+export interface MediaQuotaSnapshot {
+  usedLibraryBytes: number;
+  reservedSessionBytes: number;
+  activeSessions: number;
+  maxUploadBytes: number;
+  maxLibraryQuotaBytes: number;
+  maxConcurrentSessions: number;
+  sessionTtlMs: number;
+}
+
 const UPLOAD_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
 export class ResumableMediaStore {
   private readonly mediaDir: string;
   private readonly tempDir: string;
+  private readonly maxUploadBytes: number;
+  private readonly maxLibraryQuotaBytes: number;
+  private readonly maxConcurrentSessions: number;
+  private readonly sessionTtlMs: number;
+  private readonly now: () => number;
   private readonly sessions = new Map<string, UploadSession>();
 
-  constructor(mediaDir: string, tempDir?: string) {
+  constructor(mediaDir: string, tempDirOrOptions?: string | ResumableMediaStoreOptions, maybeOptions?: ResumableMediaStoreOptions) {
+    const tempDir = typeof tempDirOrOptions === 'string' ? tempDirOrOptions : undefined;
+    const opts = typeof tempDirOrOptions === 'object' ? tempDirOrOptions : (maybeOptions || {});
+
     this.mediaDir = path.resolve(mediaDir);
     this.tempDir = path.resolve(tempDir || path.join(this.mediaDir, '.chunks'));
+
+    const envMaxUpload = Number(process.env.REMOTETV_MAX_UPLOAD_BYTES);
+    const envMaxQuota = Number(process.env.REMOTETV_MAX_LIBRARY_QUOTA_BYTES);
+
+    this.maxUploadBytes = Math.max(
+      16 * 1024,
+      Math.floor(
+        opts.maxUploadBytes ??
+          (Number.isFinite(envMaxUpload) && envMaxUpload > 0 ? envMaxUpload : DEFAULT_MAX_UPLOAD_BYTES)
+      )
+    );
+    this.maxLibraryQuotaBytes = Math.max(
+      this.maxUploadBytes,
+      Math.floor(
+        opts.maxLibraryQuotaBytes ??
+          (Number.isFinite(envMaxQuota) && envMaxQuota > 0 ? envMaxQuota : DEFAULT_LIBRARY_QUOTA_BYTES)
+      )
+    );
+    this.maxConcurrentSessions = Math.max(1, Math.floor(opts.maxConcurrentSessions ?? DEFAULT_MAX_CONCURRENT_SESSIONS));
+    this.sessionTtlMs = Math.max(1000, Math.floor(opts.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS));
+    this.now = opts.now ?? (() => Date.now());
+
     fs.mkdirSync(this.mediaDir, { recursive: true });
     fs.mkdirSync(this.tempDir, { recursive: true });
   }
@@ -236,12 +288,60 @@ export class ResumableMediaStore {
     return resolveConfinedPath(this.tempDir, uploadId);
   }
 
+  /**
+   * Expires abandoned upload sessions whose updatedAt exceeds sessionTtlMs and
+   * deletes their chunk directories from disk.
+   */
+  pruneExpiredSessions(): number {
+    const cutoff = this.now() - this.sessionTtlMs;
+    let removed = 0;
+    for (const [uploadId, session] of this.sessions.entries()) {
+      if (session.updatedAt < cutoff) {
+        const dir = this.getSessionDir(uploadId);
+        if (dir) {
+          try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+        }
+        this.sessions.delete(uploadId);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  private calculateLibraryBytes(): number {
+    return this.listMedia().reduce((sum, item) => sum + item.size, 0);
+  }
+
+  private calculateReservedSessionBytes(excludeUploadId?: string): number {
+    let total = 0;
+    for (const [id, s] of this.sessions.entries()) {
+      if (excludeUploadId && id === excludeUploadId) continue;
+      total += s.totalSize;
+    }
+    return total;
+  }
+
+  getQuotaStatus(): MediaQuotaSnapshot {
+    this.pruneExpiredSessions();
+    return {
+      usedLibraryBytes: this.calculateLibraryBytes(),
+      reservedSessionBytes: this.calculateReservedSessionBytes(),
+      activeSessions: this.sessions.size,
+      maxUploadBytes: this.maxUploadBytes,
+      maxLibraryQuotaBytes: this.maxLibraryQuotaBytes,
+      maxConcurrentSessions: this.maxConcurrentSessions,
+      sessionTtlMs: this.sessionTtlMs,
+    };
+  }
+
   initUpload(params: {
     filename: string;
     totalSize: number;
     chunkSize?: number;
     uploadId?: string;
   }): { ok: true; session: UploadSession; resumed: boolean } | { ok: false; status: number; error: string } {
+    this.pruneExpiredSessions();
+
     const validated = validateMediaFilename(params.filename);
     if (!validated.ok) {
       return { ok: false, status: 400, error: validated.error };
@@ -253,6 +353,16 @@ export class ResumableMediaStore {
         ok: false,
         status: 400,
         error: 'File size must be greater than 0 bytes.',
+      };
+    }
+
+    // Reject oversized upload metadata BEFORE allocating any directories or session slots
+    if (totalSize > this.maxUploadBytes) {
+      const maxMb = Math.round(this.maxUploadBytes / (1024 * 1024));
+      return {
+        ok: false,
+        status: 413,
+        error: `File exceeds the maximum upload limit of ${maxMb} MiB (${this.maxUploadBytes} bytes).`,
       };
     }
 
@@ -269,11 +379,42 @@ export class ResumableMediaStore {
     // Resume existing upload session if caller provides matching uploadId
     if (params.uploadId && this.isValidUploadId(params.uploadId)) {
       const existing = this.sessions.get(params.uploadId);
-      if (existing && existing.totalSize === totalSize && existing.totalChunks === totalChunks) {
-        existing.updatedAt = Date.now();
+      if (
+        existing &&
+        existing.fileName === validated.safeName &&
+        existing.totalSize === totalSize &&
+        existing.totalChunks === totalChunks
+      ) {
+        existing.updatedAt = this.now();
         existing.receivedChunks = this.scanReceivedChunks(params.uploadId, totalChunks);
         return { ok: true, session: { ...existing }, resumed: true };
       }
+    }
+
+    // Enforce concurrent session limit BEFORE creating chunk directories
+    if (this.sessions.size >= this.maxConcurrentSessions) {
+      return {
+        ok: false,
+        status: 429,
+        error: `Too many concurrent upload sessions (limit: ${this.maxConcurrentSessions}). Finish or wait for an active upload to expire.`,
+      };
+    }
+
+    // Enforce total library + reserved upload quota BEFORE allocating storage
+    const existingTarget = this.resolveMediaFile(validated.safeName);
+    const replacedBytes = existingTarget ? existingTarget.size : 0;
+    const projectedBytes =
+      Math.max(0, this.calculateLibraryBytes() - replacedBytes) +
+      this.calculateReservedSessionBytes() +
+      totalSize;
+
+    if (projectedBytes > this.maxLibraryQuotaBytes) {
+      const quotaMb = Math.round(this.maxLibraryQuotaBytes / (1024 * 1024));
+      return {
+        ok: false,
+        status: 507,
+        error: `Media library storage quota (${quotaMb} MiB) exceeded. Delete older cast files before uploading more.`,
+      };
     }
 
     const uploadId =
@@ -287,7 +428,7 @@ export class ResumableMediaStore {
     }
     fs.mkdirSync(sessionDir, { recursive: true });
 
-    const now = Date.now();
+    const now = this.now();
     const session: UploadSession = {
       uploadId,
       fileName: validated.safeName,
@@ -321,6 +462,7 @@ export class ResumableMediaStore {
   }
 
   getUploadStatus(uploadId: string): UploadSession | null {
+    this.pruneExpiredSessions();
     const session = this.sessions.get(uploadId);
     if (!session) return null;
     session.receivedChunks = this.scanReceivedChunks(uploadId, session.totalChunks);
@@ -332,6 +474,7 @@ export class ResumableMediaStore {
     chunkIndex: number,
     data: Buffer
   ): { ok: true; chunkIndex: number; receivedCount: number; totalChunks: number } | { ok: false; status: number; error: string } {
+    this.pruneExpiredSessions();
     const session = this.sessions.get(uploadId);
     if (!session) {
       return { ok: false, status: 404, error: 'Upload session expired or not found.' };
@@ -340,8 +483,16 @@ export class ResumableMediaStore {
     if (!Number.isFinite(idx) || idx < 0 || idx >= session.totalChunks) {
       return { ok: false, status: 400, error: `Chunk index ${chunkIndex} out of bounds.` };
     }
-    if (!Buffer.isBuffer(data) || data.length === 0 || data.length > MAX_CHUNK_BYTES) {
-      return { ok: false, status: 400, error: 'Invalid chunk payload size.' };
+    const expectedMaxBytes =
+      idx === session.totalChunks - 1
+        ? session.totalSize - idx * session.chunkSize
+        : session.chunkSize;
+    if (!Buffer.isBuffer(data) || data.length === 0 || data.length > MAX_CHUNK_BYTES || data.length > expectedMaxBytes) {
+      return {
+        ok: false,
+        status: data.length > expectedMaxBytes ? 413 : 400,
+        error: `Invalid chunk payload size (got ${Buffer.isBuffer(data) ? data.length : 0}, max ${expectedMaxBytes} bytes).`,
+      };
     }
 
     const dir = this.getSessionDir(uploadId);
@@ -373,7 +524,7 @@ export class ResumableMediaStore {
       session.receivedChunks.push(idx);
       session.receivedChunks.sort((a, b) => a - b);
     }
-    session.updatedAt = Date.now();
+    session.updatedAt = this.now();
     return {
       ok: true,
       chunkIndex: idx,
@@ -385,6 +536,7 @@ export class ResumableMediaStore {
   assembleUpload(
     uploadId: string
   ): { ok: true; item: MediaLibraryItem } | { ok: false; status: number; error: string; missingChunks?: number[] } {
+    this.pruneExpiredSessions();
     const session = this.sessions.get(uploadId);
     if (!session) {
       return { ok: false, status: 404, error: 'Upload session not found.' };

@@ -93,14 +93,40 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
       };
     };
 
+    const makeUnsupported = (reason: string, summarySuffix: string): EncodedProtocolFrame => ({
+      adapterId: this.id,
+      brand: 'roku',
+      protocol: this.protocol,
+      transport: this.transport,
+      method: 'POST',
+      endpoint: `http://${target.ip}:${port}/`,
+      port,
+      body: '',
+      summary: `Roku ECP (${target.ip}:${port}) → unsupported (${summarySuffix})`,
+      supported: false,
+      fallbackNote: reason,
+    });
+
     switch (command.type) {
       case 'volume':
+        if (command.op === 'set') {
+          return makeUnsupported(
+            'Roku ECP does not support setting an absolute volume level; use VolumeUp or VolumeDown steps.',
+            'volume:set'
+          );
+        }
         return makePost(command.op === 'down' ? '/keypress/VolumeDown' : '/keypress/VolumeUp');
       case 'mute':
         return makePost('/keypress/VolumeMute');
       case 'power':
         return makePost(command.state === 'on' || command.state === 'wol' ? '/keypress/PowerOn' : '/keypress/PowerOff');
       case 'channel':
+        if (command.op === 'dial') {
+          return makeUnsupported(
+            'Roku ECP does not provide numeric channel dialing on standard streaming devices; use ChannelUp/ChannelDown or launch a TV channel app.',
+            'channel:dial'
+          );
+        }
         return makePost(command.op === 'down' ? '/keypress/ChannelDown' : '/keypress/ChannelUp');
       case 'media': {
         const map: Record<typeof command.op, string> = {
@@ -116,6 +142,11 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
       case 'picture':
       case 'sound':
         return makePost('/keypress/Info');
+      case 'open_url':
+        return makeUnsupported(
+          'Roku OS has no built-in web browser or ECP URL-launch command.',
+          'open_url'
+        );
       case 'input': {
         const cleanInput = String(command.inputId || 'HDMI_1').toUpperCase();
         const m = cleanInput.match(/HDMI[_-]?([1-4])/);
@@ -134,9 +165,30 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
         return makePost(`/launch/${encodeURIComponent(id)}`);
       }
       case 'text': {
-        if (command.op === 'delete') return makePost('/keypress/Backspace');
-        const firstChar = String(command.text || '').slice(0, 1);
-        return makePost(firstChar ? `/keypress/Lit_${encodeURIComponent(firstChar)}` : '/keypress/Select');
+        if (command.op === 'delete') {
+          const count = Math.max(1, Math.min(64, Math.floor(Number(command.count ?? 1))));
+          const frames = Array.from({ length: count }, () => makePost('/keypress/Backspace'));
+          return {
+            ...frames[0],
+            frames: count > 1 ? frames : undefined,
+            summary: count > 1 ? `POST /keypress/Backspace (x${count})` : frames[0].summary,
+          };
+        }
+        const chars = Array.from(String(command.text || ''));
+        if (chars.length === 0) {
+          return makeUnsupported('Text input requires at least one character.', 'text:insert:empty');
+        }
+        const charFrames = chars.map((ch) => makePost(`/keypress/Lit_${encodeURIComponent(ch)}`));
+        const first = charFrames[0];
+        return {
+          ...first,
+          frames: charFrames,
+          summary:
+            charFrames.length === 1
+              ? first.summary
+              : `POST ${charFrames.length} ECP Lit_ frames (${chars.length} chars) → http://${target.ip}:${port}`,
+          supported: true,
+        };
       }
       case 'key': {
         const k = String(command.key || 'OK').toUpperCase();
@@ -153,9 +205,26 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
     options?: ProtocolSendOptions
   ): Promise<ProtocolDispatchResult> {
     const frame = this.encode(command, target, options?.credentials);
+    if (!frame.supported) {
+      return {
+        ok: false,
+        status: 'unsupported',
+        adapterId: this.id,
+        brand: 'roku',
+        protocol: this.protocol,
+        transport: this.transport,
+        summary: frame.summary,
+        frame,
+        liveAttempted: false,
+        liveDelivered: false,
+        liveError: frame.fallbackNote || 'Unsupported command on Roku ECP.',
+      };
+    }
+
     if (!options?.liveLan) {
       return {
         ok: true,
+        status: 'encoded',
         adapterId: this.id,
         brand: 'roku',
         protocol: this.protocol,
@@ -171,6 +240,7 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
     if (!ipCheck.ok) {
       return {
         ok: false,
+        status: 'failed',
         adapterId: this.id,
         brand: 'roku',
         protocol: this.protocol,
@@ -183,13 +253,42 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
       };
     }
 
+    const framesToSend = frame.frames && frame.frames.length > 0 ? frame.frames : [frame];
+    const timeoutMs = options.timeoutMs ?? 1200;
+
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), options.timeoutMs ?? 1200);
-      const resp = await fetch(frame.endpoint, { method: 'POST', signal: ctrl.signal });
-      clearTimeout(timer);
+      for (let i = 0; i < framesToSend.length; i++) {
+        const step = framesToSend[i];
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const resp = await fetch(step.endpoint, { method: 'POST', signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) {
+            const isForbidden = resp.status === 403;
+            return {
+              ok: false,
+              status: isForbidden ? 'unsupported' : 'failed',
+              adapterId: this.id,
+              brand: 'roku',
+              protocol: this.protocol,
+              transport: this.transport,
+              summary: frame.summary,
+              frame,
+              liveAttempted: true,
+              liveDelivered: false,
+              liveError: isForbidden
+                ? 'HTTP 403 Forbidden — enable "Control by mobile apps" in Roku Settings → System → Advanced system settings (Roku OS 14.1+).'
+                : `HTTP ${resp.status} at step ${i + 1}/${framesToSend.length}`,
+            };
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       return {
         ok: true,
+        status: 'acknowledged',
         adapterId: this.id,
         brand: 'roku',
         protocol: this.protocol,
@@ -197,12 +296,13 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
         summary: frame.summary,
         frame,
         liveAttempted: true,
-        liveDelivered: resp.ok,
-        liveError: resp.ok ? undefined : `HTTP ${resp.status}`,
+        liveDelivered: true,
       };
     } catch (err) {
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
       return {
-        ok: true,
+        ok: false,
+        status: isTimeout ? 'timed_out' : 'failed',
         adapterId: this.id,
         brand: 'roku',
         protocol: this.protocol,
@@ -211,7 +311,7 @@ export class RokuEcpProtocolAdapter implements TvProtocolAdapter {
         frame,
         liveAttempted: true,
         liveDelivered: false,
-        liveError: err instanceof Error ? err.message : 'LAN unreachable',
+        liveError: isTimeout ? `Request timed out after ${timeoutMs}ms` : err instanceof Error ? err.message : 'LAN unreachable',
       };
     }
   }

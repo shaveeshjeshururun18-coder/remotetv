@@ -157,28 +157,61 @@ test('buildMediaCastPlan and renderResilientMediaViewerHtml include auto-recover
   assert.ok(html.includes('/media_raw/Summer_Trip.mp4'));
 });
 
-test('ResumableMediaStore supports limitless multi-GB uploads with adaptive chunk sizing', () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ssj-limitless-store-'));
+test('ResumableMediaStore enforces per-file size cap, disk quota, concurrent session cap, chunk bounds, and TTL expiration before allocating storage', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ssj-bounded-store-'));
   try {
-    const store = new ResumableMediaStore(tmpRoot);
+    let nowMs = 1_000_000;
+    const store = new ResumableMediaStore(tmpRoot, {
+      maxUploadBytes: 200 * 1024, // 200 KiB per file
+      maxLibraryQuotaBytes: 300 * 1024, // 300 KiB total disk quota
+      maxConcurrentSessions: 2,
+      sessionTtlMs: 60_000,
+      now: () => nowMs,
+    });
+
     assert.equal(pickAdaptiveChunkSize(5 * 1024 * 1024), 512 * 1024);
     assert.equal(pickAdaptiveChunkSize(500 * 1024 * 1024), 1024 * 1024);
-    assert.equal(pickAdaptiveChunkSize(4 * 1024 * 1024 * 1024), 2 * 1024 * 1024);
-    assert.equal(pickAdaptiveChunkSize(25 * 1024 * 1024 * 1024), 4 * 1024 * 1024);
 
-    // 25 GiB 4K movie initializes cleanly without hitting any 512 MB or 2048-chunk ceiling
-    const twentyFiveGb = 25 * 1024 * 1024 * 1024;
-    const init = store.initUpload({
-      filename: '4k_dolby_movie.mkv',
-      totalSize: twentyFiveGb,
+    // 1. Oversized upload metadata is rejected with 413 BEFORE creating any chunk directory
+    const oversized = store.initUpload({
+      filename: 'huge_movie.mp4',
+      totalSize: 250 * 1024,
     });
-    assert.equal(init.ok, true);
-    if (init.ok) {
-      assert.equal(init.session.totalSize, twentyFiveGb);
-      assert.equal(init.session.chunkSize, 4 * 1024 * 1024);
-      assert.equal(init.session.totalChunks, 6400);
-      assert.deepEqual(init.session.receivedChunks, []);
+    assert.equal(oversized.ok, false);
+    if (!oversized.ok) assert.equal(oversized.status, 413);
+    assert.deepEqual(fs.readdirSync(path.join(tmpRoot, '.chunks')), []);
+
+    // 2. Start 2 concurrent sessions within quota (120 KiB + 120 KiB = 240 KiB <= 300 KiB)
+    const s1 = store.initUpload({ filename: 'clip1.mp4', totalSize: 120 * 1024, chunkSize: 64 * 1024 });
+    const s2 = store.initUpload({ filename: 'clip2.mp4', totalSize: 120 * 1024, chunkSize: 64 * 1024 });
+    assert.equal(s1.ok, true);
+    assert.equal(s2.ok, true);
+
+    // 3. Third concurrent session rejected with 429
+    const s3 = store.initUpload({ filename: 'clip3.mp4', totalSize: 32 * 1024 });
+    assert.equal(s3.ok, false);
+    if (!s3.ok) assert.equal(s3.status, 429);
+
+    // 4. Oversized chunk beyond expected tail size is rejected with 413
+    if (s1.ok) {
+      // Chunk 1 is tail of 120 KiB with 64 KiB chunkSize => expected max is 56 KiB
+      const badTail = store.writeChunk(s1.session.uploadId, 1, Buffer.alloc(60 * 1024, 1));
+      assert.equal(badTail.ok, false);
+      if (!badTail.ok) assert.equal(badTail.status, 413);
     }
+
+    // 5. Advance clock past TTL -> abandoned sessions & chunk dirs are automatically pruned!
+    nowMs += 65_000;
+    const pruned = store.pruneExpiredSessions();
+    assert.equal(pruned, 2);
+    assert.deepEqual(fs.readdirSync(path.join(tmpRoot, '.chunks')), []);
+
+    // 6. Total disk quota rejects uploads that exceed maxLibraryQuotaBytes (507)
+    const a1 = store.initUpload({ filename: 'big1.mp4', totalSize: 180 * 1024 });
+    assert.equal(a1.ok, true);
+    const a2 = store.initUpload({ filename: 'big2.mp4', totalSize: 180 * 1024 });
+    assert.equal(a2.ok, false);
+    if (!a2.ok) assert.equal(a2.status, 507);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
