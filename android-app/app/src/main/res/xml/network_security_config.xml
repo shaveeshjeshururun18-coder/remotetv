@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Network Security Configuration for RemoteTV Android.
+   - Disables cleartext (HTTP/WS) traffic app-wide by default.
+   - Trusts standard system CAs for general HTTPS traffic.
+   - Narrowly permits loopback cleartext only for local loopback debugging/IPC;
+     LG webOS TVs connect over TLS (wss://:3001) using LocalTvTlsHelper SHA-256 certificate pinning.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

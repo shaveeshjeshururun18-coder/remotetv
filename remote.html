@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="remotetv-bootstrap" content="">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://*.google.com; object-src 'none'; base-uri 'self'">
     <title>SSJ Click — LG webOS Smart TV Remote</title>
     <meta name="description" content="Responsive LG webOS Smart TV remote control with D-pad, Magic Pointer trackpad, app launcher, volume &amp; input controls, and multi-TV discovery.">
     <meta property="og:title" content="SSJ Click — LG webOS Smart TV Remote">
@@ -25,6 +27,16 @@
             let sessionToken = '';
             let sessionExpiresAt = 0;
             let pendingBootstrap = null;
+            let bootstrapNonce = '';
+
+            // Capture and immediately clear single-use server-injected page bootstrap nonce from DOM
+            try {
+                const metaEl = document.querySelector('meta[name="remotetv-bootstrap"]');
+                if (metaEl) {
+                    bootstrapNonce = (metaEl.getAttribute('content') || '').trim();
+                    metaEl.setAttribute('content', '');
+                }
+            } catch (_) {}
 
             function isProtectedApiUrl(input) {
                 try {
@@ -33,7 +45,7 @@
                     const parsed = new URL(raw, window.location.origin);
                     if (parsed.origin !== window.location.origin) return false;
                     if (!parsed.pathname.startsWith('/api/')) return false;
-                    if (parsed.pathname === '/api/auth/session') return false;
+                    if (parsed.pathname === '/api/auth/session' || parsed.pathname === '/api/auth/refresh') return false;
                     return true;
                 } catch (_) {
                     return false;
@@ -46,9 +58,48 @@
                     return sessionToken;
                 }
                 if (pendingBootstrap) return pendingBootstrap;
+
+                // If we already hold a session token, rotate it via authenticated POST /api/auth/refresh
+                if (sessionToken && !bootstrapNonce) {
+                    pendingBootstrap = nativeFetch('/api/auth/refresh', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': 'Bearer ' + sessionToken,
+                            'X-RemoteTV-Bootstrap': '1'
+                        },
+                        cache: 'no-store'
+                    })
+                        .then((res) => (res.ok ? res.json() : null))
+                        .then((data) => {
+                            if (data && data.ok && typeof data.token === 'string') {
+                                sessionToken = data.token;
+                                sessionExpiresAt = Number(data.expiresAt || (Date.now() + 3600000));
+                                return sessionToken;
+                            }
+                            return sessionToken;
+                        })
+                        .catch(() => sessionToken)
+                        .finally(() => {
+                            pendingBootstrap = null;
+                        });
+                    return pendingBootstrap;
+                }
+
+                // Initial browser session bootstrap: POST /api/auth/session with validated Origin + single-use nonce
+                if (!bootstrapNonce) {
+                    return sessionToken || '';
+                }
+                const nonceToUse = bootstrapNonce;
+                bootstrapNonce = '';
+
                 pendingBootstrap = nativeFetch('/api/auth/session', {
-                    method: 'GET',
-                    headers: { 'X-RemoteTV-Bootstrap': '1' },
+                    method: 'POST',
+                    headers: {
+                        'X-RemoteTV-Bootstrap': '1',
+                        'X-RemoteTV-Bootstrap-Nonce': nonceToUse,
+                        'Content-Type': 'application/json'
+                    },
+                    body: '{}',
                     cache: 'no-store'
                 })
                     .then((res) => (res.ok ? res.json() : null))
@@ -88,7 +139,7 @@
                 let response = await nativeFetch(input, buildInit(tok));
                 if (response.status === 401) {
                     const refreshed = await ensureSessionToken(true);
-                    if (refreshed) {
+                    if (refreshed && refreshed !== tok) {
                         response = await nativeFetch(input, buildInit(refreshed));
                     }
                 }
@@ -102,37 +153,17 @@
     <meta name="apple-mobile-web-app-title" content="SSJ Click">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="/icon.svg">
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Bundled static Tailwind CSS (compiled locally — zero third-party runtime JS) -->
+    <link rel="stylesheet" href="vendor/tailwind-remote.css">
     <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Phosphor Icons -->
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
-
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-                        mono: ['"JetBrains Mono"', 'monospace'],
-                    },
-                    colors: {
-                        lg: {
-                            red: '#A50034',
-                            crimson: '#FD3158',
-                            cyan: '#00E5FF',
-                            obsidian: '#07080C',
-                            chassis: '#12151E',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <!-- Bundled static Phosphor Icons CSS + WOFF2 (zero third-party runtime JS) -->
+    <link rel="stylesheet" href="vendor/phosphor/regular/style.css">
+    <link rel="stylesheet" href="vendor/phosphor/bold/style.css">
+    <link rel="stylesheet" href="vendor/phosphor/fill/style.css">
+    <link rel="stylesheet" href="vendor/phosphor/duotone/style.css">
 
     <style>
         :root {
@@ -3029,6 +3060,23 @@
         html.light-theme #laptopHidControlTip svg {
             color: #007AFF !important;
         }
+
+        /* Crisp D-Pad directional chevron contrast in Light theme across ALL viewports */
+        html.light-theme .dpad-assembly button,
+        html.light-theme .dpad-assembly svg {
+            color: #1d1d1f !important;
+        }
+
+        /* High-contrast Light-theme styling for Now Playing contextual Type/Search chip */
+        html.light-theme #nowPlayingTypeBtn {
+            background: rgba(79, 70, 229, 0.11) !important;
+            border-color: rgba(79, 70, 229, 0.28) !important;
+            color: #3730a3 !important;
+        }
+        html.light-theme #nowPlayingTypeBtn:hover {
+            background: rgba(79, 70, 229, 0.18) !important;
+            color: #312e81 !important;
+        }
     </style>
 </head>
 <body class="min-h-screen md:h-screen md:overflow-hidden flex flex-col selection:bg-lg-crimson selection:text-white">
@@ -3405,7 +3453,7 @@
                 <button id="mobileThemeBtn" type="button" onclick="toggleThemeMode()" aria-label="Toggle Light or Dark Theme" title="Switch Light or Dark Theme" class="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 inline-flex items-center justify-center transition shrink-0">
                     <span id="mobileThemeIcon" class="inline-flex items-center justify-center"><svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
                 </button>
-                <button onclick="openSpotlightModal()" aria-label="Spotlight Search" class="hidden min-[420px]:inline-flex w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 items-center justify-center transition shrink-0">
+                <button id="mobileSpotlightBtn" type="button" onclick="openSpotlightModal()" aria-label="Spotlight Search" title="Quick Search" class="inline-flex w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 items-center justify-center transition shrink-0">
                     <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
                 </button>
                 <button id="mobileToolsBtn" type="button" onclick="openMobileToolsSheet()" aria-label="More TV controls and settings" class="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 inline-flex items-center justify-center transition shrink-0">
@@ -3518,7 +3566,7 @@
             data-testid="nearby-device-prompt"
             role="region"
             aria-label="Nearby Smart TV detected"
-            class="order-2 hidden w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-cyan-500/[0.09] border border-cyan-400/35 text-slate-100 shadow-lg"
+            class="order-3 md:order-2 hidden w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-cyan-500/[0.09] border border-cyan-400/35 text-slate-100 shadow-lg"
         >
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
                 <div class="relative w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
@@ -3564,7 +3612,7 @@
         </div>
 
         <!-- AUTO-DETECTED ENCRYPTED HANDSHAKE BANNER (SHOWN WHEN ACTIVE TV NEEDS LOCAL BRIDGE AUTH) -->
-        <div id="encryptedHandshakeBanner" class="order-3 hidden w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-amber-100 shadow-lg">
+        <div id="encryptedHandshakeBanner" class="order-4 md:order-3 hidden w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-amber-100 shadow-lg">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
                 <svg aria-hidden="true" class="w-4 h-4 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
                 <div class="min-w-0">
@@ -3578,7 +3626,7 @@
         </div>
 
         <!-- WORLDWIDE CLOUD RELAY ACTIVE STATUS BANNER -->
-        <div id="cloudRelayActiveBanner" role="status" class="order-4 hidden w-full rounded-2xl bg-emerald-500/12 border border-emerald-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <div id="cloudRelayActiveBanner" role="status" class="order-5 md:order-4 hidden w-full rounded-2xl bg-emerald-500/12 border border-emerald-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
                 <div class="min-w-0">
@@ -3596,7 +3644,7 @@
         <!-- DIRECT-ACCESS QUICK TOOLS DECK (LG THINQ / SMARTTHINGS STYLE)       -->
         <!-- One-tap Cast, Screen Mirror, Voice, Pro Studio & Tools (No Menus)   -->
         <!-- =================================================================== -->
-        <section id="quickToolsDeck" aria-label="Quick TV Tools" class="order-5 w-full shrink-0">
+        <section id="quickToolsDeck" aria-label="Quick TV Tools" class="order-6 md:order-5 w-full shrink-0">
             <div class="flex items-stretch gap-2 overflow-x-auto pb-0.5 snap-x lg:grid lg:grid-flow-col lg:auto-cols-fr lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <!-- 0. Control TV From Anywhere (Worldwide Cloud Relay — Featured Tile #1) -->
                 <button
@@ -3732,7 +3780,7 @@
         <!-- =================================================================== -->
         <!-- SECTION 1: LG MAGIC REMOTE (HORIZONTAL RECTANGLE ON DESKTOP)        -->
         <!-- =================================================================== -->
-        <section id="remoteHeroSection" class="order-7 lg:order-6 w-full shrink-0 flex flex-col items-center md:items-stretch">
+        <section id="remoteHeroSection" class="order-2 md:order-6 flex w-full shrink-0 flex-col items-center md:items-stretch">
             
             <!-- Hidden legacy status anchors kept for compatibility with existing JS telemetry sync -->
             <div class="hidden" aria-hidden="true">
@@ -3744,10 +3792,10 @@
             </div>
 
             <!-- HANDHELD LG AN-MR19BA REMOTE CHASSIS (HORIZONTAL RECTANGULAR DECK ON DESKTOP) -->
-            <div id="remoteChassisEl" class="remote-chassis w-full max-w-[408px] lg:max-w-none rounded-[3.4rem] lg:rounded-3xl p-5 sm:p-6 lg:p-4 flex flex-col lg:grid lg:grid-cols-12 lg:gap-4 lg:items-start gap-3.5 select-none">
+            <div id="remoteChassisEl" data-remote-mode="simple" class="remote-chassis w-full max-w-[408px] lg:max-w-none rounded-[3.4rem] lg:rounded-3xl p-5 sm:p-6 lg:p-4 flex flex-col lg:grid lg:grid-cols-12 lg:gap-4 lg:items-start gap-3.5 select-none">
                 
                 <!-- Top Hardware Bezel: IR Blaster & AN-MR19BA Model Badge -->
-                <div class="lg:col-span-12 flex items-center justify-between px-4 pt-0.5">
+                <div id="remoteBezelRow" class="lg:col-span-12 flex items-center justify-between px-4 pt-0.5">
                     <div class="flex items-center gap-2">
                         <span id="remoteIrLed" class="w-2 h-2 rounded-full bg-lg-crimson shadow-[0_0_10px_#fd3158] transition-transform duration-75"></span>
                         <span id="remoteModeBezelTag" class="text-[10px] font-mono uppercase tracking-widest text-emerald-400 font-bold">SIMPLE ESSENTIAL</span>
@@ -3761,7 +3809,7 @@
                 <!-- ========================================================================= -->
                 <!-- TOP CROWN: TRUE CIRCULAR POWER BUTTON + POINTER + SETTINGS / INPUT        -->
                 <!-- ========================================================================= -->
-                <div class="grid grid-cols-3 items-center gap-2.5 px-1 pt-0.5">
+                <div id="remoteTopCrownRow" class="grid grid-cols-3 items-center gap-2.5 px-1 pt-0.5">
                     
                     <!-- Left Button: Magic Pointer Toggle (Only visible on TVs with pointer support) -->
                     <button 
@@ -4027,8 +4075,8 @@
                 <!-- ========================================================================= -->
                 <!-- SECTION 2: 360° CALIBRATION RED BALL D-PAD | TRACKPAD | 123 NUMPAD        -->
                 <!-- ========================================================================= -->
-                <div class="relative flex flex-col items-center justify-center gap-2 py-0.5">
-                    <!-- Smooth Sliding 3-Mode Selector: Keypad | Trackpad | 123 -->
+                <div id="remoteNavStageCard" class="relative flex flex-col items-center justify-center gap-2 py-0.5">
+                    <!-- Smooth Sliding Mode Selector: Keypad | Trackpad | 123 -->
                     <div id="navModeSwitcher" class="nav-mode-segmented" role="tablist" aria-label="Navigation Mode">
                         <div id="navModeSlider" class="nav-mode-slider" aria-hidden="true"></div>
                         <button id="tab-dpad" role="tab" aria-selected="true" onclick="switchNavMode('dpad')" title="Directional Keypad & Click-Wheel" class="nav-mode-tab is-active">
@@ -4053,6 +4101,7 @@
                             <span id="jogWheelHudText">Scrub ±10s</span>
                         </div>
 
+                        <div id="dpadScaleBox" class="dpad-scale-box">
                         <div id="calibrationDpadStage" class="calibration-dpad-stage max-w-full">
                             
                             <!-- 108 Fine Radial Click-Wheel Ticks -->
@@ -4161,6 +4210,7 @@
                                     </button>
                                 </div>
                             </div>
+                        </div>
                         </div>
 
                         <!-- Quiet Unboxed Outer Ring Mode Selector -->
@@ -4385,14 +4435,14 @@
                 <!-- ========================================================================= -->
                 <!-- APPS LAUNCHER STRIP ON REMOTE (SYNCHRONIZED WITH D-PAD + OK)              -->
                 <!-- ========================================================================= -->
-                <div class="recessed-well rounded-2xl p-2.5 flex flex-col gap-2 border border-white/10">
-                    <div class="flex items-center justify-between px-1">
-                        <div class="flex items-center gap-1.5">
-                            <i class="ph-fill ph-squares-four text-xs text-lg-crimson"></i>
-                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-200">TV Apps</span>
-                            <span id="simpleAppsFocusedLabel" class="text-[10px] font-mono text-cyan-300 font-semibold">• Netflix</span>
+                <div id="simpleAppsCard" class="recessed-well rounded-2xl p-2.5 flex flex-col gap-2 border border-white/10">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <i class="ph-fill ph-squares-four text-xs text-lg-crimson shrink-0"></i>
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">TV Apps</span>
+                            <span id="simpleAppsFocusedLabel" class="text-[10px] font-mono text-cyan-300 font-semibold truncate">• Netflix</span>
                         </div>
-                        <span class="text-[9px] font-mono text-slate-400">Tap or D-Pad + OK</span>
+                        <span id="simpleAppsDesktopHint" class="text-[9px] font-mono text-slate-400 whitespace-nowrap">Tap or D-Pad + OK</span>
                     </div>
 
                     <!-- 4-Column Compact App Strip (Crisp Vector Icons) -->
@@ -4609,7 +4659,7 @@
                 </div> <!-- End of #proModeControlsDeck -->
 
                 <!-- Bottom Metallic Engraving & Quick Mode Toggle -->
-                <div class="pt-1 flex items-center justify-between px-2">
+                <div id="remoteFooterRow" class="pt-1 flex items-center justify-between px-2">
                     <div class="inline-flex items-center gap-1.5 opacity-60">
                         <span class="tv-brand-emblem w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center text-[7px] font-bold">LG</span>
                         <span class="tv-model-footer text-[9px] font-semibold tracking-widest uppercase text-slate-400">32LM636BPTB • AN-MR19BA</span>
@@ -4630,7 +4680,7 @@
         <!-- ORGANIC FEATURE DISCOVERY BAND (ANIMATED WORLDWIDE RELAY SHOWCASE)  -->
         <!-- Mobile: Right below Quick Tools (order-6) · Desktop: Below Remote   -->
         <!-- =================================================================== -->
-        <section id="featureDiscoveryBand" aria-label="Discover Remote Features" class="order-6 lg:order-7 feature-discovery-band w-full shrink-0 rounded-2xl overflow-hidden">
+        <section id="featureDiscoveryBand" aria-label="Discover Remote Features" class="order-7 feature-discovery-band w-full shrink-0 rounded-2xl overflow-hidden">
             <!-- Collapsed Quiet Summary Bar (shown when user folds the guide) -->
             <div id="featureDiscoveryCollapsedBar" class="hidden px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
                 <div class="min-w-0 flex items-center gap-2 text-xs">
@@ -6010,6 +6060,10 @@
             const macSegPro = document.getElementById('macSegBtn-pro');
             if (macSegSimple) macSegSimple.classList.toggle('is-active', isSimple);
             if (macSegPro) macSegPro.classList.toggle('is-active', !isSimple);
+            const fsSegSimple = document.getElementById('fsSegBtn-simple');
+            const fsSegPro = document.getElementById('fsSegBtn-pro');
+            if (fsSegSimple) fsSegSimple.classList.toggle('is-active', isSimple);
+            if (fsSegPro) fsSegPro.classList.toggle('is-active', !isSimple);
 
             const proCrown = document.getElementById('proTopCrown');
             if (proCrown) {
@@ -6042,6 +6096,11 @@
             document.getElementById('bottomModeSwitchLink').innerHTML = isSimple
                 ? '<span>Switch to Full Pro Mode →</span>'
                 : '<span>← Back to Simple Mode</span>';
+
+            const chassisEl = document.getElementById('remoteChassisEl');
+            if (chassisEl) {
+                chassisEl.setAttribute('data-remote-mode', isSimple ? 'simple' : 'pro');
+            }
 
             showTvCenterToast(isSimple ? '✨ Simple Mode Active' : '🎛️ Full Pro Mode Active');
             logCommand(isSimple ? 'SIMPLE MODE' : 'PRO MODE');
@@ -9738,17 +9797,26 @@
         }
 
         // --- NAVIGATION MODE SWITCHER (KEYPAD | TRACKPAD | 123 NUMPAD) ---
-        function switchNavMode(mode) {
+        window._activeNavMode = 'dpad';
+
+        function switchNavMode(mode, opts) {
+            const silent = Boolean(opts && opts.silent);
             if (mode === 'trackpad' && typeof window.isTvFeatureSupported === 'function' && !window.isTvFeatureSupported('trackpad')) {
                 mode = 'dpad';
             }
-            playTactileClick('tap');
+            if (mode !== 'dpad' && mode !== 'trackpad' && mode !== 'numpad') {
+                mode = 'dpad';
+            }
+            if (!silent) playTactileClick('tap');
+            window._activeNavMode = mode;
+
             const dpadZone = document.getElementById('zone-dpad');
             const padZone = document.getElementById('zone-trackpad');
             const numZone = document.getElementById('zone-numpad');
             const tabDpad = document.getElementById('tab-dpad');
             const tabPad = document.getElementById('tab-trackpad');
             const tabNum = document.getElementById('tab-numpad');
+            const navSwitcher = document.getElementById('navModeSwitcher');
             const slider = document.getElementById('navModeSlider');
             const ptrBtn = document.getElementById('simplePointerTopBtn');
             const ptrLbl = document.getElementById('simplePointerTopLabel');
@@ -9765,21 +9833,26 @@
                 { el: tabPad, key: 'trackpad' },
                 { el: tabNum, key: 'numpad' }
             ];
-            let visibleIdx = 0;
+            let visibleCount = 0;
             let activeIdx = 0;
             tabMap.forEach(item => {
-                const isHidden = item.el && item.el.classList.contains('hidden');
+                if (!item.el) return;
+                const isHidden = item.el.classList.contains('hidden');
                 const isActive = item.key === mode && !isHidden;
                 if (!isHidden) {
-                    if (isActive) activeIdx = visibleIdx;
-                    visibleIdx += 1;
+                    if (isActive) activeIdx = visibleCount;
+                    visibleCount += 1;
                 }
-                if (item.el) {
-                    item.el.classList.toggle('is-active', isActive);
-                    item.el.setAttribute('aria-selected', isActive ? 'true' : 'false');
-                }
+                item.el.classList.toggle('is-active', isActive);
+                item.el.setAttribute('aria-selected', isActive ? 'true' : 'false');
             });
+
+            const safeCount = Math.max(1, visibleCount);
+            if (navSwitcher) {
+                navSwitcher.style.gridTemplateColumns = `repeat(${safeCount}, minmax(0, 1fr))`;
+            }
             if (slider) {
+                slider.style.width = `calc((100% - 8px) / ${safeCount})`;
                 slider.style.transform = `translateX(${activeIdx * 100}%)`;
             }
 
@@ -9794,8 +9867,13 @@
                 resizeTrackpadCanvas();
                 if (typeof updateUniversalPointerUi === 'function') updateUniversalPointerUi();
             }
-            logCommand(`MODE: ${mode.toUpperCase()}`);
+            if (!silent) logCommand(`MODE: ${mode.toUpperCase()}`);
         }
+
+        window.addEventListener('resize', () => {
+            switchNavMode(window._activeNavMode || 'dpad', { silent: true });
+        });
+        requestAnimationFrame(() => switchNavMode(window._activeNavMode || 'dpad', { silent: true }));
 
         let _numpadDialBuf = '';
         let _numpadDialTimer = null;
@@ -10359,10 +10437,17 @@
             document.getElementById('shortcutsModal').classList.toggle('hidden');
         }
 
+        function isAnyRemoteModalOpen() {
+            return Boolean(document.querySelector(
+                '[role="dialog"]:not(.hidden), #specSheetModal:not(.hidden), #voiceModal:not(.hidden), #pairingModal:not(.hidden), #shortcutsModal:not(.hidden), #spotlightModal:not(.hidden), #sleepTimerModal:not(.hidden), #routinesModal:not(.hidden), #pwaInstallModal:not(.hidden), #firstTimeOnboardingModal:not(.hidden)'
+            ));
+        }
+
         // --- KEYBOARD SHORTCUTS & LIVE LAPTOP TYPING TO TV ---
         window.addEventListener('keydown', (e) => {
             const ae = document.activeElement;
             if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+            if (isAnyRemoteModalOpen()) return;
 
             if (_laptopKeyboardLive) {
                 if (e.key === 'Escape') {
@@ -11231,6 +11316,7 @@
                 const vis = getTvAppVectorIcon(app.title || app.id);
                 const btn = document.createElement("button");
                 btn.onclick = () => {
+                    if (typeof playTactileClick === "function") playTactileClick("tap");
                     currentActiveAppId = app.id;
                     renderRealAppsInRemote();
                     window.sendRealAction({ action: "app", id: app.id });
@@ -11407,19 +11493,25 @@
                 if (miniDot) miniDot.className = st.connected ? "w-2 h-2 rounded-full bg-emerald-400 shrink-0" : "w-2 h-2 rounded-full bg-amber-400 shrink-0";
                 if (miniName) miniName.textContent = `SSJ Click • ${fullTvName} (${st.app || "Live TV"})`;
 
-                // Sync macOS Titlebar & Sidebar active states
+                // Sync macOS Titlebar, Full-Screen Remote Window Bar & Sidebar active states
                 const macMeta = origGetById("macTitleTvMeta");
                 const macDot = origGetById("macTitleDot");
+                const fsMeta = origGetById("fsWindowTvMeta");
+                const fsDot = origGetById("fsWindowStatusDot");
+                const liveMetaText = st.connected
+                    ? `${fullTvName} · ${activeWebos} · ${st.app || "Live TV"} · Vol ${st.volume ?? 0}%`
+                    : `Offline · ${st.host || "Reconnect"}`;
                 if (macMeta) {
-                    macMeta.textContent = st.connected
-                        ? `${fullTvName} · ${activeWebos} · ${st.app || "Live TV"} · Vol ${st.volume ?? 0}%`
-                        : `Offline · ${st.host || "Reconnect"}`;
+                    macMeta.textContent = liveMetaText;
                 }
-                if (macDot) {
-                    macDot.className = st.connected
-                        ? "w-2 h-2 rounded-full bg-[#30D158] shrink-0"
-                        : "w-2 h-2 rounded-full bg-[#FF9F0A] shrink-0";
+                if (fsMeta) {
+                    fsMeta.textContent = liveMetaText;
                 }
+                const dotCls = st.connected
+                    ? "w-2 h-2 rounded-full bg-[#30D158] shrink-0"
+                    : "w-2 h-2 rounded-full bg-[#FF9F0A] shrink-0";
+                if (macDot) macDot.className = dotCls;
+                if (fsDot) fsDot.className = dotCls;
                 document.querySelectorAll("[data-mac-input]").forEach(btn => {
                     const targetApp = btn.getAttribute("data-mac-input");
                     btn.classList.toggle("is-active", Boolean(st.app_id && st.app_id === targetApp));
@@ -11827,12 +11919,16 @@
             if (macIcon) macIcon.innerHTML = isLight ? moonSvg : sunSvg;
             const mobileIcon = origGetById("mobileThemeIcon");
             if (mobileIcon) mobileIcon.innerHTML = isLight ? moonSvg : sunSvg;
+            const fsIcon = origGetById("fsThemeIcon");
+            if (fsIcon) fsIcon.innerHTML = isLight ? moonSvg : sunSvg;
             const mobileLabel = origGetById("mobileThemeLabel");
             if (mobileLabel) mobileLabel.textContent = isLight ? "Dark Mode" : "Light Mode";
             const macBtn = origGetById("macThemeBtn");
             if (macBtn) macBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
             const mobileBtn = origGetById("mobileThemeBtn");
             if (mobileBtn) mobileBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
+            const fsThemeBtn = origGetById("fsThemeBtn");
+            if (fsThemeBtn) fsThemeBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
             const themeMeta = document.querySelector('meta[name="theme-color"]');
             if (themeMeta) themeMeta.setAttribute("content", isLight ? "#f8fafc" : "#111113");
         }
@@ -14024,8 +14120,15 @@
                 window.closeSleepTimerModal();
                 window.closeRoutinesModal();
                 window.closePwaInstallModal();
+                if (typeof window.closeCloudRelayModal === "function") window.closeCloudRelayModal();
+                if (typeof window.closeAudioMemoryModal === "function") window.closeAudioMemoryModal();
+                if (typeof window.closeTutorialModal === "function") window.closeTutorialModal();
                 if (typeof window.closeBridgePairingModal === "function") window.closeBridgePairingModal();
                 if (typeof window.closeTvImeBar === "function") window.closeTvImeBar({ userDismissed: true });
+                ["specSheetModal", "voiceModal", "pairingModal", "shortcutsModal", "firstTimeOnboardingModal"].forEach((id) => {
+                    const el = byId(id);
+                    if (el && !el.classList.contains("hidden")) el.classList.add("hidden");
+                });
             }
         });
 
@@ -16149,7 +16252,7 @@
                     input.value = '';
                     if (typeof window.triggerHaptic === 'function') window.triggerHaptic('dpad_ok');
                 } else {
-                    setDirectUrlStatus((data && data.error) || 'Could not cast stream URL to this TV.', true);
+                    setDirectUrlStatus((data && (data.error || data.message)) || 'Could not cast stream URL to this TV.', true);
                 }
             } catch (_) {
                 setDirectUrlStatus('Network error while casting URL.', true);
@@ -16786,11 +16889,11 @@
             if (navSwitcher) {
                 navSwitcher.classList.toggle('has-two-tabs', !caps.trackpad);
             }
-            if (!caps.trackpad) {
-                const padZone = document.getElementById('zone-trackpad');
-                if (padZone && !padZone.classList.contains('hidden') && typeof switchNavMode === 'function') {
-                    switchNavMode('dpad');
-                }
+            if (typeof switchNavMode === 'function') {
+                const nextMode = (!caps.trackpad && window._activeNavMode === 'trackpad')
+                    ? 'dpad'
+                    : (window._activeNavMode || 'dpad');
+                switchNavMode(nextMode, { silent: true });
             }
             const tpActions = document.getElementById('trackpadBottomActions');
             if (tpActions) {
@@ -18624,7 +18727,7 @@
                             body: JSON.stringify({ number: ch.number })
                         });
                         const d = await r.json();
-                        setBoxMsg('channelsFeedback', (d && d.message) || `Tuned to Ch ${ch.number}`, !d?.ok);
+                        setBoxMsg('channelsFeedback', (d && (d.message || d.error)) || `Tuned to Ch ${ch.number}`, !d?.ok);
                     };
                     const left = document.createElement('span');
                     left.className = 'inline-flex items-center gap-2.5 min-w-0';
@@ -18848,6 +18951,10 @@
                 const el = document.getElementById(id);
                 if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
             });
+            if (window.innerWidth < 768) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
             const hero = document.getElementById('remoteHeroSection');
             if (hero) hero.scrollIntoView({ behavior: 'smooth', block: 'start' });
         };

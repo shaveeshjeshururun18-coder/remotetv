@@ -9,7 +9,8 @@
     "start": "node server.ts",
     "lint": "tsc --noEmit",
     "test": "tsx --test firestore.rules.test.ts src/*.test.ts src/protocols/*.test.ts src/utils/*.test.ts",
-    "test:firestore": "tsx --test firestore.rules.test.ts"
+    "test:firestore": "tsx --test firestore.rules.test.ts",
+    "test:firestore:emulator": "tsx --test firestore.emulator.test.ts"
   },
   "dependencies": {
     "express": "^4.21.2"

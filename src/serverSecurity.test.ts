@@ -9,6 +9,8 @@ import {
   redactSensitiveData,
   resolveAllowedOrigin,
   resolveBindHost,
+  resolveTrustProxySetting,
+  resolveTrustedClientIp,
 } from './serverSecurity.ts';
 
 test('resolveAllowedOrigin rejects arbitrary cross-origin sites and allows same-origin, localhost, Android WebViewAssetLoader, and configured origins', () => {
@@ -47,25 +49,28 @@ test('resolveAllowedOrigin rejects arbitrary cross-origin sites and allows same-
   );
 });
 
-test('isSameOriginBootstrapRequest enforces bootstrap header and rejects cross-site origins', () => {
+test('isSameOriginBootstrapRequest strictly rejects missing Origin/Referer, missing nonce, and cross-site requests', () => {
+  const validNonce = 'a'.repeat(43);
+
+  // Missing BOTH Origin and Referer MUST be rejected even with X-RemoteTV-Bootstrap: 1 and a nonce
+  const missingBoth = isSameOriginBootstrapRequest({
+    host: 'localhost:3000',
+    bootstrapHeader: '1',
+    bootstrapNonce: validNonce,
+  });
+  assert.equal(missingBoth.ok, false);
+
+  // Missing bootstrap header rejected
   assert.equal(
     isSameOriginBootstrapRequest({
       host: 'localhost:3000',
       origin: 'http://localhost:3000',
+      bootstrapNonce: validNonce,
     }).ok,
     false
   );
 
-  assert.equal(
-    isSameOriginBootstrapRequest({
-      host: 'localhost:3000',
-      origin: 'https://evil.example',
-      secFetchSite: 'cross-site',
-      bootstrapHeader: '1',
-    }).ok,
-    false
-  );
-
+  // Missing bootstrap nonce rejected
   assert.equal(
     isSameOriginBootstrapRequest({
       host: 'localhost:3000',
@@ -73,28 +78,76 @@ test('isSameOriginBootstrapRequest enforces bootstrap header and rejects cross-s
       secFetchSite: 'same-origin',
       bootstrapHeader: '1',
     }).ok,
-    true
+    false
   );
 
+  // Cross-site Origin rejected
+  assert.equal(
+    isSameOriginBootstrapRequest({
+      host: 'localhost:3000',
+      origin: 'https://evil.example',
+      secFetchSite: 'cross-site',
+      bootstrapHeader: '1',
+      bootstrapNonce: validNonce,
+    }).ok,
+    false
+  );
+
+  // Cross-site Sec-Fetch-Site rejected even with allowed origin
   assert.equal(
     isSameOriginBootstrapRequest({
       host: '192.168.1.10:3000',
       origin: ANDROID_APP_ASSETS_ORIGIN,
       secFetchSite: 'cross-site',
       bootstrapHeader: '1',
+      bootstrapNonce: validNonce,
     }).ok,
-    true
+    false
   );
+
+  // Valid same-origin Origin + nonce accepted
+  const validByOrigin = isSameOriginBootstrapRequest({
+    host: 'localhost:3000',
+    origin: 'http://localhost:3000',
+    secFetchSite: 'same-origin',
+    bootstrapHeader: '1',
+    bootstrapNonce: validNonce,
+  });
+  assert.equal(validByOrigin.ok, true);
+
+  // Valid same-origin Referer + nonce accepted when Origin is omitted
+  const validByReferer = isSameOriginBootstrapRequest({
+    host: 'localhost:3000',
+    referer: 'http://localhost:3000/',
+    secFetchSite: 'same-origin',
+    bootstrapHeader: '1',
+    bootstrapNonce: validNonce,
+  });
+  assert.equal(validByReferer.ok, true);
 });
 
-test('SessionTokenManager issues, validates, expires, and revokes bearer tokens safely', () => {
+test('SessionTokenManager issues, validates, expires, revokes bearer tokens and consumes single-use bootstrap nonces', () => {
   let nowMs = 1_000_000;
   const mgr = new SessionTokenManager({
     staticAccessToken: 'static-secret-token-1234',
     sessionTtlMs: 60_000,
+    bootstrapNonceTtlMs: 30_000,
     maxSessions: 4,
     now: () => nowMs,
   });
+
+  // Single-use bootstrap nonce lifecycle
+  const n1 = mgr.issueBootstrapNonce();
+  assert.ok(n1.nonce.length >= 32);
+  assert.equal(mgr.consumeBootstrapNonce('forged-nonce-123456789012345678901234'), false);
+  assert.equal(mgr.consumeBootstrapNonce(n1.nonce), true);
+  // Replay MUST be rejected
+  assert.equal(mgr.consumeBootstrapNonce(n1.nonce), false);
+
+  // Expired bootstrap nonce MUST be rejected
+  const n2 = mgr.issueBootstrapNonce();
+  nowMs += 31_000;
+  assert.equal(mgr.consumeBootstrapNonce(n2.nonce), false);
 
   assert.equal(mgr.verifyToken(''), false);
   assert.equal(mgr.verifyToken('wrong-token'), false);
@@ -114,6 +167,40 @@ test('SessionTokenManager issues, validates, expires, and revokes bearer tokens 
   assert.equal(mgr.verifyToken(s2.token), true);
   assert.equal(mgr.revokeSession(s2.token), true);
   assert.equal(mgr.verifyToken(s2.token), false);
+});
+
+test('resolveTrustProxySetting defaults to false for direct connections and honors explicit config or cloud runtime', () => {
+  const direct = resolveTrustProxySetting({});
+  assert.equal(direct.enabled, false);
+  assert.equal(direct.value, false);
+
+  const explicitOff = resolveTrustProxySetting({ K_SERVICE: 'svc', REMOTETV_TRUST_PROXY: 'false' });
+  assert.equal(explicitOff.enabled, false);
+  assert.equal(explicitOff.value, false);
+
+  const explicitHops = resolveTrustProxySetting({ REMOTETV_TRUST_PROXY: '2' });
+  assert.equal(explicitHops.enabled, true);
+  assert.equal(explicitHops.value, 2);
+
+  const explicitLoopback = resolveTrustProxySetting({ REMOTETV_TRUST_PROXY: 'loopback' });
+  assert.equal(explicitLoopback.enabled, true);
+  assert.equal(explicitLoopback.value, 'loopback');
+
+  const cloud = resolveTrustProxySetting({ APP_URL: 'https://preview.example.dev' });
+  assert.equal(cloud.enabled, true);
+  assert.equal(cloud.value, 1);
+});
+
+test('resolveTrustedClientIp relies strictly on Express req.ip or socket remoteAddress (ignores arbitrary forwarded headers)', () => {
+  assert.equal(
+    resolveTrustedClientIp({ ip: '192.168.1.40', socket: { remoteAddress: '127.0.0.1' } }),
+    '192.168.1.40'
+  );
+  assert.equal(
+    resolveTrustedClientIp({ ip: '', socket: { remoteAddress: '127.0.0.1' } }),
+    '127.0.0.1'
+  );
+  assert.equal(resolveTrustedClientIp({}), 'unknown');
 });
 
 test('SlidingWindowRateLimiter enforces per-IP limits and resets after window passes', () => {

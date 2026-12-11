@@ -40,17 +40,20 @@ jobs:
           ./gradlew testDebugUnitTest --stacktrace
 
   firestore-rules-check:
-    name: Firestore Rules & Security Validation
+    name: Firestore Rules & Mandatory Emulator Security Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - name: Install dependencies
         run: npm install
-      - name: Run Firestore rules policy tests
+      - name: Run static Firestore rules policy assertions
         run: npm run test:firestore
-      - name: Validate Firestore rules syntax with Firebase CLI (if emulator available)
-        continue-on-error: true
-        run: npx -y firebase-tools@latest emulators:exec --only firestore "echo Firestore emulator loaded rules successfully"
+      - name: Run mandatory Firestore Emulator allow/deny security suite
+        run: npx -y firebase-tools@latest emulators:exec --project remotetv-rules-test --only firestore "npm run test:firestore:emulator"

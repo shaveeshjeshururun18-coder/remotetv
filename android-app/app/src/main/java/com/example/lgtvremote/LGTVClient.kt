@@ -54,10 +54,12 @@ class LGTVClient(private val context: Context) {
     @Volatile var onImeStateChanged: ((JSONObject) -> Unit)? = null
     @Volatile var onTlsCertificateApprovalRequired: ((host: String, fingerprint: String) -> Unit)? = null
 
+    var pcAuthToken: String = prefs.getString("pc_auth_token", "") ?: ""
     val apps = mutableListOf<JSONObject>()
     val sources = mutableListOf<JSONObject>()
 
-    private var activePort = 3000
+    // Prefer encrypted wss:// on port 3001 (with user-approved SHA-256 cert pinning) by default
+    private var activePort = 3001
     private var isReconnecting = false
 
     init {
@@ -811,8 +813,11 @@ class LGTVClient(private val context: Context) {
             val url = if (pcServerUrl.endsWith("/")) "${pcServerUrl}api/$endpoint" else "$pcServerUrl/api/$endpoint"
             val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
             val body = bodyJson.toRequestBody(mediaType)
-            val req = Request.Builder().url(url).post(body).build()
-            val resp = standardOkHttpClient.newCall(req).execute()
+            val reqBuilder = Request.Builder().url(url).post(body)
+            if (pcAuthToken.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer ${pcAuthToken.trim()}")
+            }
+            val resp = standardOkHttpClient.newCall(reqBuilder.build()).execute()
             resp.body?.string() ?: JSONObject().put("ok", true).toString()
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.localizedMessage ?: "PC server offline").toString()
@@ -822,8 +827,11 @@ class LGTVClient(private val context: Context) {
     fun getFromPc(endpoint: String): String {
         return try {
             val url = if (pcServerUrl.endsWith("/")) "${pcServerUrl}api/$endpoint" else "$pcServerUrl/api/$endpoint"
-            val req = Request.Builder().url(url).get().build()
-            val resp = standardOkHttpClient.newCall(req).execute()
+            val reqBuilder = Request.Builder().url(url).get()
+            if (pcAuthToken.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer ${pcAuthToken.trim()}")
+            }
+            val resp = standardOkHttpClient.newCall(reqBuilder.build()).execute()
             resp.body?.string() ?: "{}"
         } catch (e: Exception) {
             "{}"

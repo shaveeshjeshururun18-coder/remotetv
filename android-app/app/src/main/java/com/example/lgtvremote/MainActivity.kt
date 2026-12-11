@@ -64,6 +64,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var pendingMirrorTvIp: String = ""
     private var pendingMirrorTvBrand: String = "lg"
     private lateinit var irBlaster: IrBlasterController
+    @Volatile private var currentWebViewUrl: String = LocalTvTlsHelper.WEBVIEW_ENTRY_URL
+
+    private fun isTrustedWebViewOriginActive(): Boolean {
+        val uri = try {
+            android.net.Uri.parse(currentWebViewUrl)
+        } catch (_: Exception) {
+            return false
+        }
+        return LocalTvTlsHelper.isAllowedWebViewUrl(uri.scheme, uri.host)
+    }
 
     fun isHardwareVolumeEnabled(): Boolean {
         return getSharedPreferences("lgtv_prefs", Context.MODE_PRIVATE)
@@ -210,6 +220,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 WebAppInterface(
                     this@MainActivity,
                     tvClient,
+                    isTrustedOrigin = { isTrustedWebViewOriginActive() },
                     onOpenSettings = { showSettingsDialog() },
                     onStartScreenMirror = { quality, fps, tvIp, tvBrand ->
                         requestNativeScreenMirror(quality, fps, tvIp, tvBrand)
@@ -225,6 +236,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             )
 
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    currentWebViewUrl = url ?: ""
+                    super.onPageStarted(view, url, favicon)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    currentWebViewUrl = url ?: ""
+                    super.onPageFinished(view, url)
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -233,7 +254,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     if (LocalTvTlsHelper.isAllowedWebViewUrl(uri.scheme, uri.host)) {
                         return assetLoader.shouldInterceptRequest(uri)
                     }
-                    return super.shouldInterceptRequest(view, request)
+                    // Allow ONLY non-executable font stylesheets/fonts from Google Fonts;
+                    // block all third-party executable scripts (e.g. CDN JS) inside the privileged WebView.
+                    val host = uri.host?.lowercase(Locale.US) ?: ""
+                    val scheme = uri.scheme?.lowercase(Locale.US) ?: ""
+                    val isAllowedFontAsset = scheme == "https" &&
+                        (host == "fonts.googleapis.com" || host == "fonts.gstatic.com")
+                    if (isAllowedFontAsset) {
+                        return super.shouldInterceptRequest(view, request)
+                    }
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        403,
+                        "Blocked Third-Party Resource",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        java.io.ByteArrayInputStream("Blocked by RemoteTV WebView policy".toByteArray(Charsets.UTF_8))
+                    )
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {

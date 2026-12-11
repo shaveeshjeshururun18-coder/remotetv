@@ -16,6 +16,7 @@ import org.json.JSONObject
 class WebAppInterface(
     private val context: Context,
     private val tv: LGTVClient,
+    private val isTrustedOrigin: () -> Boolean = { true },
     private val onOpenSettings: (() -> Unit)? = null,
     private val onStartScreenMirror: ((quality: String, fps: Int, tvIp: String, tvBrand: String) -> Unit)? = null,
     private val onStopScreenMirror: (() -> Unit)? = null,
@@ -30,8 +31,16 @@ class WebAppInterface(
     private val universalBridge = UniversalTvBridge(context)
     private val irBlaster = IrBlasterController(context)
 
+    private fun rejectUntrustedJson(): String {
+        return JSONObject()
+            .put("ok", false)
+            .put("error", "Native bridge access denied for untrusted WebView origin.")
+            .toString()
+    }
+
     @JavascriptInterface
     fun vibrate(ms: Long) {
+        if (!isTrustedOrigin()) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator?.vibrate(VibrationEffect.createOneShot(ms.coerceIn(5, 100), VibrationEffect.DEFAULT_AMPLITUDE))
@@ -44,6 +53,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun vibratePattern(patternCsv: String) {
+        if (!isTrustedOrigin()) return
         try {
             val pulses = patternCsv
                 .split(",")
@@ -70,6 +80,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun openSettings() {
+        if (!isTrustedOrigin()) return
         mainHandler.post {
             onOpenSettings?.invoke()
         }
@@ -77,6 +88,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun openNativeDiscovery() {
+        if (!isTrustedOrigin()) return
         mainHandler.post {
             onOpenDiscovery?.invoke()
         }
@@ -84,6 +96,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun showSoftKeyboard() {
+        if (!isTrustedOrigin()) return
         mainHandler.post {
             onShowSoftKeyboard?.invoke()
         }
@@ -91,6 +104,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun hideSoftKeyboard() {
+        if (!isTrustedOrigin()) return
         mainHandler.post {
             onHideSoftKeyboard?.invoke()
         }
@@ -98,6 +112,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun getState(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return if (tv.connMode == "pc") {
             val pcState = tv.getFromPc("state")
             if (pcState.isNotBlank() && pcState != "{}") pcState else tv.getStateJson()
@@ -108,6 +123,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun getMeta(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return if (tv.connMode == "pc") {
             val pcMeta = tv.getFromPc("meta")
             if (pcMeta.isNotBlank() && pcMeta != "{}") pcMeta else tv.getMetaJson()
@@ -118,6 +134,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun getSettings(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         val obj = JSONObject().apply {
             put("host", tv.host)
             put("mac", tv.mac)
@@ -132,33 +149,39 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun saveSettings(host: String, mac: String, pcUrl: String, mode: String): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         tv.updateSettings(host, mac, pcUrl, mode)
         return JSONObject().put("ok", true).toString()
     }
 
     @JavascriptInterface
     fun wakeOnLan() {
+        if (!isTrustedOrigin()) return
         tv.wakeOnLan()
     }
 
     @JavascriptInterface
     fun reconnect() {
+        if (!isTrustedOrigin()) return
         tv.disconnect()
         tv.connect()
     }
 
     @JavascriptInterface
     fun discoverTvs(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return tv.discoverTvsJson()
     }
 
     @JavascriptInterface
     fun pairBridge(brand: String, ip: String, psk: String, pin: String, adbPort: Int): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return universalBridge.pairBridge(brand, ip, psk, pin, adbPort)
     }
 
     @JavascriptInterface
     fun setActiveBrand(brand: String, ip: String): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         val res = universalBridge.setActiveTarget(brand, ip)
         val label = "${TvWidgetDispatcher.brandDisplayName(universalBridge.activeBrand)} · ${universalBridge.activeIp.ifBlank { tv.host }}"
         TvRemoteWidgetProvider.syncFromApp(context, tvLabel = label, brand = universalBridge.activeBrand, statusText = "Ready")
@@ -167,6 +190,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun pinHomeWidget(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         val requested = TvRemoteWidgetProvider.requestPinWidget(context)
         return JSONObject()
             .put("ok", requested)
@@ -176,6 +200,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun startScreenMirror(quality: String, fps: Int, tvIp: String, tvBrand: String): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         val safeQuality = when (quality.trim().lowercase()) {
             "480p", "720p", "1080p" -> quality.trim().lowercase()
             else -> "720p"
@@ -198,6 +223,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun stopScreenMirror(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         mainHandler.post {
             onStopScreenMirror?.invoke()
         }
@@ -206,32 +232,38 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun getScreenMirrorStatus(): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return ScreenMirrorService.getStatusJson().toString()
     }
 
     @JavascriptInterface
     fun hasIrBlaster(): Boolean {
+        if (!isTrustedOrigin()) return false
         return irBlaster.hasIrEmitter()
     }
 
     @JavascriptInterface
     fun sendIrCommand(brand: String, command: String): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         return irBlaster.transmit(brand, command).toString()
     }
 
     @JavascriptInterface
     fun isHardwareVolumeEnabled(): Boolean {
+        if (!isTrustedOrigin()) return false
         return onIsHardwareVolumeEnabled?.invoke() ?: true
     }
 
     @JavascriptInterface
     fun setHardwareVolumeEnabled(enabled: Boolean): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         onSetHardwareVolumeEnabled?.invoke(enabled)
         return JSONObject().put("ok", true).put("enabled", enabled).toString()
     }
 
     @JavascriptInterface
     fun mouse(bodyJson: String) {
+        if (!isTrustedOrigin()) return
         try {
             if (tv.connMode == "pc") {
                 Thread { tv.forwardToPc("mouse", bodyJson) }.start()
@@ -259,6 +291,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun post(url: String, bodyJson: String): String {
+        if (!isTrustedOrigin()) return rejectUntrustedJson()
         try {
             if (tv.connMode == "pc") {
                 val endpoint = if (url.contains("action")) "action" else if (url.contains("mouse")) "mouse" else "action"

@@ -38,6 +38,7 @@ import {
 import { buildIrSignal, listIrBrandSummaries } from './src/irBlasterCodes.ts';
 import { AndroidTvRemoteV2Manager } from './src/androidTvRemoteV2.ts';
 import { dispatchDlnaCast, buildDlnaTransportActionEnvelope } from './src/dlnaMediaCast.ts';
+import { dispatchChannelTuneSequence } from './src/tvChannelDispatch.ts';
 import { parseVoiceCommand } from './src/voiceCommandParser.ts';
 import {
   BrandProStudioController,
@@ -58,6 +59,8 @@ import {
   redactSensitiveData,
   resolveAllowedOrigin,
   resolveBindHost,
+  resolveTrustProxySetting,
+  resolveTrustedClientIp,
 } from './src/serverSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -87,7 +90,8 @@ mdnsDiscovery.start();
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+const trustProxyConfig = resolveTrustProxySetting();
+app.set('trust proxy', trustProxyConfig.value);
 app.use(express.json({ limit: '1mb' }));
 
 const allowedOrigins = parseAllowedOriginsEnv();
@@ -96,8 +100,36 @@ const apiRateLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, maxReque
 const sensitiveRateLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 45 });
 
 function getClientIp(req: express.Request): string {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.ip || req.socket.remoteAddress || 'unknown';
+  return resolveTrustedClientIp(req);
+}
+
+function getTrustedForwardedHost(req: express.Request): string | undefined {
+  if (!trustProxyConfig.enabled) return undefined;
+  return typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined;
+}
+
+const REMOTE_UI_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://apis.google.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: data:",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+  "frame-src 'self' https://*.firebaseapp.com https://*.google.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ');
+
+let cachedRemoteHtml: { mtimeMs: number; content: string } | null = null;
+function loadRemoteHtmlTemplate(): string {
+  const stat = fs.statSync(REMOTE_HTML_PATH);
+  if (cachedRemoteHtml && cachedRemoteHtml.mtimeMs === stat.mtimeMs) {
+    return cachedRemoteHtml.content;
+  }
+  const content = fs.readFileSync(REMOTE_HTML_PATH, 'utf8');
+  cachedRemoteHtml = { mtimeMs: stat.mtimeMs, content };
+  return content;
 }
 
 // Baseline security headers & strict origin allowlist (never wildcard CORS on /api/*)
@@ -111,7 +143,7 @@ app.use((req, res, next) => {
     const allowedOrigin = resolveAllowedOrigin({
       origin,
       host: req.headers.host,
-      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      forwardedHost: getTrustedForwardedHost(req),
       extraAllowedOrigins: allowedOrigins,
     });
     if (allowedOrigin) {
@@ -120,7 +152,7 @@ app.use((req, res, next) => {
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, Range, X-RemoteTV-Token, X-RemoteTV-Bootstrap, X-Upload-Id, X-Chunk-Index'
+        'Authorization, Content-Type, Range, X-RemoteTV-Token, X-RemoteTV-Bootstrap, X-RemoteTV-Bootstrap-Nonce, X-Upload-Id, X-Chunk-Index'
       );
       res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length');
     } else if (req.path.startsWith('/api/')) {
@@ -138,8 +170,17 @@ app.use((req, res, next) => {
   next();
 });
 
-// Same-origin session bootstrap endpoint for the served web UI & Android WebViewAssetLoader
-app.get('/api/auth/session', (req, res) => {
+// Reject GET on /api/auth/session so browser bootstrap always uses POST with validated Origin + nonce
+app.get('/api/auth/session', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  res.status(405).json({
+    ok: false,
+    error: 'Use POST /api/auth/session with a validated app origin and single-use page bootstrap nonce.',
+  });
+});
+
+// Same-origin browser session bootstrap endpoint (POST + validated Origin/Referer + single-use nonce)
+app.post('/api/auth/session', (req, res) => {
   const ip = getClientIp(req);
   const rl = sensitiveRateLimiter.check(`auth:${ip}`);
   if (!rl.allowed) {
@@ -148,14 +189,22 @@ app.get('/api/auth/session', (req, res) => {
     return;
   }
 
+  const bootstrapNonce =
+    typeof req.headers['x-remotetv-bootstrap-nonce'] === 'string'
+      ? req.headers['x-remotetv-bootstrap-nonce']
+      : typeof req.body?.nonce === 'string'
+        ? req.body.nonce
+        : undefined;
+
   const guard = isSameOriginBootstrapRequest(
     {
       origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
       referer: typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
       host: req.headers.host,
-      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      forwardedHost: getTrustedForwardedHost(req),
       secFetchSite: typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined,
       bootstrapHeader: typeof req.headers['x-remotetv-bootstrap'] === 'string' ? req.headers['x-remotetv-bootstrap'] : undefined,
+      bootstrapNonce,
     },
     allowedOrigins
   );
@@ -164,7 +213,45 @@ app.get('/api/auth/session', (req, res) => {
     return;
   }
 
+  if (!tokenManager.consumeBootstrapNonce(bootstrapNonce)) {
+    res.status(403).json({
+      ok: false,
+      error: 'Invalid, expired, or already-used page bootstrap nonce. Reload the app to obtain a fresh nonce.',
+    });
+    return;
+  }
+
   const issued = tokenManager.issueSession();
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.json({
+    ok: true,
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+  });
+});
+
+// Authenticated session refresh endpoint for long-lived browser tabs (requires valid current Bearer token)
+app.post('/api/auth/refresh', (req, res) => {
+  const ip = getClientIp(req);
+  const rl = sensitiveRateLimiter.check(`auth:${ip}`);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    res.status(429).json({ ok: false, error: 'Too many refresh requests. Please retry shortly.' });
+    return;
+  }
+
+  const currentToken = extractBearerToken({
+    authorization: typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+    'x-remotetv-token': typeof req.headers['x-remotetv-token'] === 'string' ? req.headers['x-remotetv-token'] : undefined,
+  });
+  if (!currentToken || !tokenManager.verifyToken(currentToken)) {
+    res.setHeader('WWW-Authenticate', 'Bearer realm="RemoteTV"');
+    res.status(401).json({ ok: false, error: 'Valid existing Bearer token required to refresh session.' });
+    return;
+  }
+
+  const issued = tokenManager.issueSession();
+  tokenManager.revokeSession(currentToken);
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.json({
     ok: true,
@@ -193,7 +280,7 @@ app.use('/api', (req, res, next) => {
     const allowedOrigin = resolveAllowedOrigin({
       origin,
       host: req.headers.host,
-      forwardedHost: typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined,
+      forwardedHost: getTrustedForwardedHost(req),
       extraAllowedOrigins: allowedOrigins,
     });
     if (!allowedOrigin) {
@@ -254,8 +341,17 @@ app.use(express.static(PUBLIC_DIR, { maxAge: '1d' }));
 app.use('/src/assets/images', express.static(path.join(__dirname, 'src', 'assets', 'images'), { maxAge: '7d' }));
 
 app.get('/', (_req, res) => {
+  const { nonce } = tokenManager.issueBootstrapNonce();
+  const template = loadRemoteHtmlTemplate();
+  const nonceMeta = `<meta name="remotetv-bootstrap" content="${nonce}">`;
+  const html = template.includes('<meta name="remotetv-bootstrap"')
+    ? template.replace(/<meta name="remotetv-bootstrap"[^>]*>/i, nonceMeta)
+    : template.replace('<head>', `<head>\n    ${nonceMeta}`);
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.sendFile(REMOTE_HTML_PATH);
+  res.setHeader('Content-Security-Policy', REMOTE_UI_CSP);
+  res.send(html);
 });
 
 app.get('/firebase-applet-config.json', (_req, res) => {
@@ -284,8 +380,8 @@ app.get('/manifest.json', (_req, res) => {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#111113',
-    theme_color: '#111113',
+    background_color: '#f8fafc',
+    theme_color: '#f8fafc',
     icons: [
       {
         src: '/pwa-192x192.png',
@@ -1412,8 +1508,12 @@ app.post('/api/dlna/cast', async (req, res) => {
     mimeType,
     kind,
   });
-  if (!result.ok) {
+  if (!result.request_valid) {
     res.status(400).json(result);
+    return;
+  }
+  if (!result.ok) {
+    res.status(502).json(result);
     return;
   }
   res.json(result);
@@ -1459,14 +1559,19 @@ app.post('/api/tv/channel', async (req, res) => {
     return;
   }
   const snap = tv.snapshot();
-  for (const digit of rawNum) {
-    tv.applyAction({ action: 'key', key: digit });
-    await bridge.dispatchStandardCommand(snap.host, snap.brand, { type: 'key', key: digit });
-  }
-  res.json({
-    ok: true,
-    channel: rawNum,
-    message: `Tuned ${snap.brand_label} TV to Channel ${rawNum}.`,
+  const report = await dispatchChannelTuneSequence({
+    channelNumber: rawNum,
+    brandLabel: snap.brand_label,
+    dispatchDigit: (digit) =>
+      bridge.dispatchStandardCommand(snap.host, snap.brand, { type: 'key', key: digit }),
+    onDigitAccepted: (digit) => {
+      tv.applyAction({ action: 'key', key: digit });
+    },
+  });
+
+  const statusCode = report.ok ? 200 : report.status === 'unsupported' ? 422 : 502;
+  res.status(statusCode).json({
+    ...report,
     state: tv.snapshot(),
   });
 });

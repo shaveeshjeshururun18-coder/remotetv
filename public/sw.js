@@ -1,11 +1,15 @@
-const CACHE_NAME = 'ssj-click-v3';
+const CACHE_NAME = 'ssj-click-v4';
 const PRECACHE_ASSETS = [
-  '/',
   '/manifest.json',
   '/icon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
+  '/vendor/tailwind-remote.css',
+  '/vendor/phosphor/regular/style.css',
+  '/vendor/phosphor/bold/style.css',
+  '/vendor/phosphor/fill/style.css',
+  '/vendor/phosphor/duotone/style.css',
 ];
 
 self.addEventListener('install', (event) => {
@@ -43,19 +47,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigation so UI updates load fresh, falling back to cache offline
+  // Never cache HTML navigations: each GET / embeds a single-use session bootstrap nonce
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/remote.html') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok && (url.pathname === '/' || url.pathname === '/remote.html')) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => undefined);
-          }
-          return res;
-        })
-        .catch(() => caches.match('/'))
-    );
+    event.respondWith(fetch(req, { cache: 'no-store' }));
     return;
   }
 

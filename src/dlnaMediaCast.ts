@@ -133,66 +133,146 @@ export function buildDlnaTransportActionEnvelope(
   };
 }
 
-export async function dispatchDlnaCast(req: DlnaCastRequest): Promise<{
+export interface DlnaCastDispatchResult {
   ok: boolean;
+  status: 'invalid_request' | 'delivered' | 'partial_failure' | 'timed_out' | 'failed';
+  request_valid: boolean;
+  uri_accepted: boolean;
+  playback_command_accepted: boolean;
+  uri_status_code: number | null;
+  playback_status_code: number | null;
   deliveredOverLan: boolean;
   endpointUrl: string;
   soapAction: string;
   message: string;
-}> {
+  error?: string;
+}
+
+export async function dispatchDlnaCast(
+  req: DlnaCastRequest,
+  fetchImpl: typeof fetch = fetch
+): Promise<DlnaCastDispatchResult> {
   const setUri = buildDlnaSetUriEnvelope(req);
   if (!setUri) {
     return {
       ok: false,
+      status: 'invalid_request',
+      request_valid: false,
+      uri_accepted: false,
+      playback_command_accepted: false,
+      uri_status_code: null,
+      playback_status_code: null,
       deliveredOverLan: false,
       endpointUrl: '',
       soapAction: 'SetAVTransportURI',
       message: 'DLNA cast requires a private local-network TV IP and a valid HTTP(S) media URL.',
+      error: 'Invalid private LAN TV IP or media URL.',
     };
   }
 
-  const playEnv = buildDlnaTransportActionEnvelope(req.tvIp, 'Play', req.controlPort || 1400, req.controlPath || '/AVTransport/control');
-  let deliveredOverLan = false;
+  const playEnv = buildDlnaTransportActionEnvelope(
+    req.tvIp,
+    'Play',
+    req.controlPort || 1400,
+    req.controlPath || '/AVTransport/control'
+  );
+
+  let uriAccepted = false;
+  let playbackAccepted = false;
+  let uriStatusCode: number | null = null;
+  let playbackStatusCode: number | null = null;
+  let timedOut = false;
+  let failureReason = '';
 
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1400);
-    const res = await fetch(setUri.endpointUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/xml; charset="utf-8"',
-        SOAPACTION: setUri.soapActionHeader,
-      },
-      body: setUri.xml,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (res.ok && playEnv) {
-      const c2 = new AbortController();
-      const t2 = setTimeout(() => c2.abort(), 1000);
-      await fetch(playEnv.endpointUrl, {
+    let res: Response;
+    try {
+      res = await fetchImpl(setUri.endpointUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'text/xml; charset="utf-8"',
-          SOAPACTION: playEnv.soapActionHeader,
+          SOAPACTION: setUri.soapActionHeader,
         },
-        body: playEnv.xml,
-        signal: c2.signal,
-      }).catch(() => undefined);
-      clearTimeout(t2);
-      deliveredOverLan = true;
+        body: setUri.xml,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
     }
-  } catch {
-    deliveredOverLan = false;
+
+    uriStatusCode = res.status;
+    uriAccepted = res.ok;
+
+    if (!uriAccepted) {
+      failureReason = `SetAVTransportURI rejected with HTTP ${res.status}.`;
+    } else if (playEnv) {
+      const c2 = new AbortController();
+      const t2 = setTimeout(() => c2.abort(), 1000);
+      try {
+        const playRes = await fetchImpl(playEnv.endpointUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/xml; charset="utf-8"',
+            SOAPACTION: playEnv.soapActionHeader,
+          },
+          body: playEnv.xml,
+          signal: c2.signal,
+        });
+        playbackStatusCode = playRes.status;
+        playbackAccepted = playRes.ok;
+        if (!playbackAccepted) {
+          failureReason = `AVTransport Play command rejected with HTTP ${playRes.status}.`;
+        }
+      } catch (playErr) {
+        const name = (playErr as { name?: string })?.name || '';
+        if (name === 'AbortError') {
+          timedOut = true;
+          failureReason = 'AVTransport Play command timed out waiting for TV response.';
+        } else {
+          failureReason = `AVTransport Play request failed: ${String((playErr as Error)?.message || playErr)}`;
+        }
+      } finally {
+        clearTimeout(t2);
+      }
+    }
+  } catch (err) {
+    const name = (err as { name?: string })?.name || '';
+    if (name === 'AbortError') {
+      timedOut = true;
+      failureReason = `DLNA SetAVTransportURI timed out reaching ${setUri.endpointUrl}.`;
+    } else {
+      failureReason = `DLNA SetAVTransportURI network failure: ${String((err as Error)?.message || err)}`;
+    }
   }
 
+  const deliveredOverLan = uriAccepted && playbackAccepted;
+  const status: DlnaCastDispatchResult['status'] = deliveredOverLan
+    ? 'delivered'
+    : uriAccepted
+      ? 'partial_failure'
+      : timedOut
+        ? 'timed_out'
+        : 'failed';
+
   return {
-    ok: true,
+    ok: deliveredOverLan,
+    status,
+    request_valid: true,
+    uri_accepted: uriAccepted,
+    playback_command_accepted: playbackAccepted,
+    uri_status_code: uriStatusCode,
+    playback_status_code: playbackStatusCode,
     deliveredOverLan,
     endpointUrl: setUri.endpointUrl,
     soapAction: setUri.action,
     message: deliveredOverLan
       ? `DLNA AVTransport cast started on ${req.tvIp} (${req.title}).`
-      : `DLNA AVTransport SOAP payload prepared for ${req.tvIp} (${req.title}).`,
+      : uriAccepted
+        ? `Media URI was accepted by ${req.tvIp}, but the Play command was not confirmed (${failureReason}).`
+        : `DLNA AVTransport cast failed for ${req.tvIp} (${failureReason || 'TV unreachable'}).`,
+    ...(deliveredOverLan ? {} : { error: failureReason || 'TV did not confirm DLNA playback.' }),
   };
 }
+
