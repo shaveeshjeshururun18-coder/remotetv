@@ -36,6 +36,7 @@ import {
   sendSmartWakePackets,
 } from './src/connectionResilience.ts';
 import { buildIrSignal, listIrBrandSummaries } from './src/irBlasterCodes.ts';
+import { isValidWebhookUrl } from './src/universalHub.ts';
 import { AndroidTvRemoteV2Manager } from './src/androidTvRemoteV2.ts';
 import { dispatchDlnaCast, buildDlnaTransportActionEnvelope } from './src/dlnaMediaCast.ts';
 import { dispatchChannelTuneSequence } from './src/tvChannelDispatch.ts';
@@ -1708,6 +1709,56 @@ app.post('/api/voice/command', async (req, res) => {
   }
 
   res.json({ ok: false, transcript, intent, summary: intent.summary, state: tv.snapshot() });
+});
+
+// ============================================================================
+// SMART HOME / HOME ASSISTANT WEBHOOK PROXY
+// ============================================================================
+app.post('/api/webhooks/trigger', async (req, res) => {
+  const body = req.body || {};
+  const check = isValidWebhookUrl(typeof body.url === 'string' ? body.url : '');
+  if (!check.ok) {
+    res.status(400).json({ ok: false, error: check.reason || 'Invalid webhook URL.' });
+    return;
+  }
+
+  const method = String(body.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST';
+  const name = typeof body.name === 'string' ? body.name.slice(0, 64) : 'Webhook';
+  const rawPayload = typeof body.bodyJson === 'string' ? body.bodyJson.trim() : '';
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const fetchOpts: RequestInit = {
+      method,
+      signal: controller.signal,
+      redirect: 'manual',
+    };
+    if (method === 'POST') {
+      fetchOpts.headers = { 'Content-Type': 'application/json' };
+      fetchOpts.body = rawPayload || JSON.stringify({ source: 'ssj-click', name, ts: Date.now() });
+    }
+    const response = await fetch(check.normalized, fetchOpts);
+    clearTimeout(timeout);
+    res.json({
+      ok: response.ok,
+      status: response.status,
+      name,
+      message: response.ok
+        ? `Triggered "${name}" (HTTP ${response.status}).`
+        : `Webhook "${name}" returned HTTP ${response.status}.`,
+    });
+  } catch (err) {
+    clearTimeout(timeout);
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    res.status(502).json({
+      ok: false,
+      name,
+      error: isAbort
+        ? `Webhook "${name}" timed out after 4.5s.`
+        : `Could not reach "${name}" from this server. Check your Home Assistant / LAN URL.`,
+    });
+  }
 });
 
 const bind = resolveBindHost();

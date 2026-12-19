@@ -101,3 +101,63 @@ export function computeHorizontalSliderVolume(input: HorizontalSliderInput): num
   const ratio = (input.clientX - (input.trackLeft + inset)) / usable;
   return clampVolumeValue(ratio * 100);
 }
+
+/**
+ * Velocity-aware swipe multiplier for natural volume control:
+ * - Slow/deliberate thumb drag (< 0.25 px/ms) stays at 1.0x for fine 1% precision.
+ * - Brisk flick (0.25..1.2+ px/ms) smoothly scales up to 1.65x so full sweeps feel effortless.
+ */
+export function computeVelocityMultiplier(velocityPxPerMs: number): number {
+  const v = Number.isFinite(velocityPxPerMs) ? Math.abs(velocityPxPerMs) : 0;
+  if (v <= 0.25) return 1;
+  const t = Math.min(1, (v - 0.25) / 0.95);
+  return Number((1 + t * 0.65).toFixed(3));
+}
+
+/**
+ * Smooth nonlinear pointer acceleration for Smart TV cursor tracking:
+ * - Tiny slow movements stay precise for small TV UI buttons.
+ * - Fast glides accelerate smoothly across 1080p/4K screens.
+ */
+export function computeAcceleratedPointerDelta(
+  dx: number,
+  dy: number,
+  baseScale = 1.35
+): { dx: number; dy: number } {
+  const safeDx = Number.isFinite(dx) ? dx : 0;
+  const safeDy = Number.isFinite(dy) ? dy : 0;
+  const mag = Math.hypot(safeDx, safeDy);
+  if (mag === 0) return { dx: 0, dy: 0 };
+  const accel = mag < 4 ? 0.9 : Math.min(2.15, 0.95 + Math.pow(mag - 4, 0.65) * 0.24);
+  const factor = baseScale * accel;
+  return {
+    dx: safeDx * factor,
+    dy: safeDy * factor,
+  };
+}
+
+/**
+ * Resolves a directional swipe gesture with axis hysteresis so slight diagonal thumb drift
+ * does not cause accidental opposite-axis jumps.
+ */
+export function resolveSwipeAxisWithHysteresis(
+  accX: number,
+  accY: number,
+  thresholdPx = 30
+): 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | null {
+  const absX = Math.abs(accX);
+  const absY = Math.abs(accY);
+  if (absX < thresholdPx && absY < thresholdPx) return null;
+  if (absX >= absY * 1.15) {
+    return accX > 0 ? 'RIGHT' : 'LEFT';
+  }
+  if (absY >= absX * 1.15) {
+    return accY > 0 ? 'DOWN' : 'UP';
+  }
+  // Near-diagonal tiebreak favors the slightly stronger axis
+  if (absX >= absY) {
+    return accX > 0 ? 'RIGHT' : 'LEFT';
+  }
+  return accY > 0 ? 'DOWN' : 'UP';
+}
+
